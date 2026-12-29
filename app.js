@@ -159,6 +159,7 @@ function calendarParams(range) {
   params.set("end", end.toISOString());
   return params;
 }
+let masterLocation = "";
 let masterLowOnly = false;
 let masterSearchQuery = "";
 let masterModalOpen = false;
@@ -233,7 +234,85 @@ function migrateState(savedState) {
   return savedState;
 }
 
-// Drafts stay in this tab's memory and are restored only after reauthentication.
+// Only this tab and the authenticated session that created the draft may resume it.
+const draftKey = "cek.transaction-drafts.v1";
+let draftFields = {};
+function clearTabDrafts() {
+  draftFields = {};
+  try { sessionStorage.removeItem(draftKey); } catch {}
+}
+
+function persistDrafts() {
+  if (!session || isHydrating || saving) return;
+  try {
+    if (pendingWrite || !(inboundCart.length || outboundCart.length || purchaseCart.length || Object.keys(draftFields).length)) {
+      sessionStorage.removeItem(draftKey);
+      return;
+    }
+    sessionStorage.setItem(draftKey, JSON.stringify({
+      owner:session.userId, login:session.loggedInAt, role:userRole(), revision:state.revision,
+      draftFields,inboundCart,outboundCart,purchaseCart
+    }));
+  } catch { /* The in-memory drafts still work when browser storage is unavailable. */ }
+}
+
+function restoreTabDrafts() {
+  try {
+    const d=JSON.parse(sessionStorage.getItem(draftKey));
+    if (!d) return;
+    if (d.owner!==session.userId || d.login!==session.loggedInAt || d.role!==userRole()) return clearTabDrafts();
+    if (d.revision!==state.revision) {
+      clearTabDrafts();
+      toast("Data sudah berubah. Draft lama tidak dimuat agar tidak terjadi transaksi ganda.",5000);
+      return;
+    }
+    if (!d.draftFields || typeof d.draftFields!=="object" ||
+        ![d.inboundCart,d.outboundCart,d.purchaseCart].every(Array.isArray) ||
+        ![...d.inboundCart,...d.outboundCart].every(item=>productById(item.productId) && Number.isSafeInteger(item.quantity) && item.quantity>0) ||
+        !d.outboundCart.every(item=>Number.isSafeInteger(item.destId) && Number.isSafeInteger(item.sourceId)) ||
+        !d.purchaseCart.every(item=>Number.isFinite(item.quantity) && Number.isFinite(item.unitPrice))) throw Error();
+    ({draftFields,inboundCart,outboundCart,purchaseCart}=d);
+  } catch { clearTabDrafts(); }
+}
+
+function bindDraftFields() {
+  const form=document.querySelector("#inbound-add, #outbound-add, #purchase-add");
+  if (!form) return;
+  const key=form.id;
+  const fields=draftFields[key];
+  const controls=[...form.elements].filter(el=>el.name && !el.disabled &&
+    !["file","hidden","submit","button"].includes(el.type));
+  if (fields) {
+    for (const el of controls) {
+      if (!Object.hasOwn(fields,el.name)) continue;
+      el.value=fields[el.name];
+      if (el.name==="sourceId") updateProductSelectForLocation(form,"sourceId");
+    }
+    if (form.productSearch) form.productSearch.dispatchEvent(new Event("input"));
+    if (form.itemName) {
+      updatePurchaseUnitLock(form);
+      form.unitPrice.value=fields.unitPrice ?? "";
+      updatePurchasePriceInput(form);
+    }
+  }
+  const remember=()=>{
+    draftFields[key]=Object.fromEntries(controls.map(el=>[el.name,el.value]));
+    persistDrafts();
+  };
+  form.addEventListener("input",remember);
+  form.addEventListener("change",remember);
+}
+
+function stockTime() {
+  const latest=state.dashboard?.transactions?.at(-1);
+  return `<div class="stock-time">
+    <span>Stok disinkronkan ${state.syncedAt ? formatDate(state.syncedAt) : "—"}</span>
+    ${latest ? `<span>Transaksi terakhir ${formatDate(latest.createdAt)}</span>` : ""}
+    <button type="button" data-refresh-stock>Perbarui</button>
+  </div>`;
+}
+
+// A suspended session can recover in memory after signing in again.
 let suspendedDraft = null;
 function expireSession() {
   const user = currentUser();
@@ -277,7 +356,7 @@ async function snapshotFor(view, owner, retry=true) {
     if (retry) return snapshotFor(view,owner,false);
     throw Error("Data sedang berubah.");
   }
-  return {...dashboard,...extra,...stocks,
+  return {...dashboard,...extra,...stocks, syncedAt:new Date().toISOString(),
     transactions:extra?.transactions||dashboard.transactions,
     transactionItems:extra?.transactionItems||dashboard.transactionItems,
     purchaseRecords:extra?.purchaseRecords||[],purchaseItems:extra?.purchaseItems||[],
@@ -299,6 +378,10 @@ async function saveState(operation, data) {
     return false;
   }
   pendingWrite ||= {signature, json:JSON.stringify({...body,requestId:requestKey()})};
+  // A reload during a write must never offer the same cart as a new transaction.
+  if (typeof sessionStorage !== "undefined") {
+    try { sessionStorage.removeItem(draftKey); } catch {}
+  }
   saving = true;
   app.inert = true;
   const message = toast("Menyimpan…",0);
@@ -378,7 +461,10 @@ async function hydrateStateFromBackend() {
         if (field && field.type !== "file") field.value = value;
       }
       toast("Input dipulihkan. Periksa data sebelum menyimpan.",5000);
-    } else render();
+    } else {
+      restoreTabDrafts();
+      render();
+    }
   } catch (error) {
     if (generation !== stateGeneration) return;
     if (error.status===401) {
@@ -425,7 +511,9 @@ function saveSession(nextSession) {
     pendingWrite = null;
     inboundCart = []; outboundCart = []; purchaseCart = [];
     csvImportPreview = productDetailId = masterEditingProductId = null;
+    masterLocation = "";
     masterModalOpen = masterLowOnly = false;
+    clearTabDrafts();
     historyTab="transaction"; historyPage=1; historyRange="all"; historyKind=""; purchaseMode="input";
     masterSearchQuery = purchaseRecordSearch = itemHistoryProductId = "";
     clearTimeout(purchaseSearchDebounce);
@@ -907,6 +995,7 @@ async function importPurchaseCsv(event, formElement) {
     if (generation !== stateGeneration || saving) return;
     const items = rows.map((row) => purchaseCartItemFromInput(header, row)).filter(Boolean);
     if (!items.length) return toast("Tidak ada item CSV yang valid.");
+    delete draftFields["purchase-add"];
     purchaseCart.push(...items);
     toast(`${items.length} item masuk ke daftar sementara${items.length < rows.length ? `, ${rows.length - items.length} dilewati` : ""}.`);
     render();
@@ -924,6 +1013,13 @@ function toast(message, duration = 2600) {
   node.dataset.tone = /tersimpan|berhasil|dinonaktifkan/i.test(message) ? "success" : duration ? "warning" : "loading";
   node.textContent = message;
   document.body.appendChild(node);
+  if (node.dataset.tone==="success") queueMicrotask(()=>{
+    const main=document.querySelector("main.content");
+    if (!node.isConnected || !main) return;
+    node.classList.add("inline-notice");
+    main.prepend(node);
+    if (route==="history") window.scrollTo(0,0);
+  });
   if (duration > 0) setTimeout(() => node.remove(), duration);
   return node;
 }
@@ -1085,6 +1181,7 @@ function bindMobileNavigation() {
     dialog.close();
     if (button.hasAttribute("data-low")) {
       masterSearchQuery="";
+      masterLocation="";
       masterLowOnly=true;
     }
     await setRoute(button.dataset.go || "master");
@@ -1159,8 +1256,12 @@ function bindQuantityAndSave() {
     control.lastElementChild.before(input);
     input.setAttribute("aria-label","Jumlah");
     input.inputMode="numeric";
-    control.firstElementChild.onclick=()=>input.stepDown();
-    control.lastElementChild.onclick=()=>input.stepUp();
+    const step=direction=>{
+      if (direction>0) input.stepUp(); else input.stepDown();
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    control.firstElementChild.onclick=()=>step(-1);
+    control.lastElementChild.onclick=()=>step(1);
   }
   const save=document.querySelector('[data-action^="submit-"]');
   if (!save) return;
@@ -1199,7 +1300,7 @@ function renderTopbar(user) {
           <span>${icons.search}</span>
           <input aria-label="Cari" placeholder="Nama barang atau lokasi" value="${route === "master" ? escapeAttribute(masterSearchQuery) : ""}" />
         </label>
-        <button class="icon-btn" data-action="toggle-theme" title="Toggle dark mode" aria-label="Toggle dark mode">${theme === "dark" ? icons.sun : icons.moon}</button>
+        <button class="icon-btn" data-action="toggle-theme" title="Mode gelap" aria-label="Mode gelap" aria-pressed="${theme==="dark"}">${theme === "dark" ? icons.sun : icons.moon}</button>
         <div class="avatar-chip"><span>${escapeAttribute(user.name.slice(0, 1))}</span><div><strong>${escapeAttribute(user.name)}</strong><small>${roleLabel(user.role)}</small></div></div>
       </div>
     </header>
@@ -1219,7 +1320,7 @@ function render() {
     <div class="mobile-bar">
       <strong>Cek Gudang</strong>
       <button class="btn small secondary" data-action="logout">Keluar akun</button>
-      <button class="icon-btn" data-action="toggle-theme" title="Toggle dark mode" aria-label="Toggle dark mode">${theme === "dark" ? icons.sun : icons.moon}</button>
+      <button class="icon-btn" data-action="toggle-theme" title="Mode gelap" aria-label="Mode gelap" aria-pressed="${theme==="dark"}">${theme === "dark" ? icons.sun : icons.moon}</button>
     </div>
     ${mobileNavigation()}
     <div class="app-shell">
@@ -1268,7 +1369,7 @@ function render() {
           form.sourceId.dispatchEvent(new Event("change"));
         }
         form.productSearch.value=productSearchLabel(product);
-        form.productSearch.dispatchEvent(new Event("input"));
+        form.productSearch.dispatchEvent(new Event("input",{bubbles:true}));
       }
       window.scrollTo(0,0);
     });
@@ -1284,7 +1385,10 @@ function render() {
   document.querySelectorAll('[data-action="toggle-theme"]').forEach((button) => {
     button.addEventListener("click", () => {
       setTheme(theme === "dark" ? "light" : "dark");
-      render();
+      document.querySelectorAll('[data-action="toggle-theme"]').forEach(toggle=>{
+        toggle.innerHTML=theme==="dark" ? icons.sun : icons.moon;
+        toggle.setAttribute("aria-pressed",String(theme==="dark"));
+      });
     });
   });
   const globalSearch = document.querySelector(".global-search input");
@@ -1292,11 +1396,14 @@ function render() {
     globalSearch.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       masterSearchQuery = event.currentTarget.value.trim();
+      masterLocation = "";
       masterLowOnly = false;
       setRoute("master");
     });
   }
   bindPageEvents();
+  bindDraftFields();
+  persistDrafts();
 }
 
 function renderLogin() {
@@ -1433,6 +1540,7 @@ function renderDashboard() {
         <button data-slot="button" data-variant="default">Cari stok</button>
         <div class="suggestions" hidden></div>
       </form>
+      ${stockTime()}
       <div class="stock-overview">
         ${metric("Barang aktif", products.length, "all", "warehouse")}
         ${metric("Stok menipis", low.length, "low", "master")}
@@ -1553,7 +1661,7 @@ function renderOutbound() {
             <div class="field">
               <label>Tujuan</label>
               <select name="destId" ${outboundCart.length ? "disabled" : ""}>${optionHtml(destinationLocations(), destinationId)}</select>
-              ${outboundCart.length ? `<input name="destId" type="hidden" value="${destinationId}" /><small class="muted">      Tujuan dikunci sampai daftar dikosongkan.</small>` : ""}
+              ${outboundCart.length ? `<input name="destId" type="hidden" value="${escapeAttribute(destinationId)}" /><small class="muted">Tujuan dikunci sampai daftar dikosongkan.</small>` : ""}
             </div>
           </div>
           <div class="form-grid">
@@ -2253,6 +2361,7 @@ function masterVisibleProducts() {
       : true;
     return (
       matchesSearch &&
+      (!masterLocation || String(product.locationId)===masterLocation) &&
       (!masterLowOnly || totalStock(product.id) <= product.minStock)
     );
   });
@@ -2265,7 +2374,7 @@ function renderMaster() {
     <div class="page-head motion-fade">
       <div>
         <h1>Stok barang</h1>
-        <p>Cek stok per lokasi dan batas minimum barang.</p>
+        ${stockTime()}
       </div>
       <div class="actions">
         <button class="btn" data-action="open-product-modal">Tambah Barang</button>
@@ -2277,17 +2386,17 @@ function renderMaster() {
       <div class="data-toolbar">
         <div class="master-search-block">
           <form id="master-search-form" class="master-search" role="search">
-            <div class="field master-search-field">
-              <label>Cari stok</label>
-              <input name="query" value="${escapeAttribute(masterSearchQuery)}" placeholder="Nama barang atau lokasi" autocomplete="off" />
-            </div>
-            <button class="btn secondary" type="submit">Cari</button>
-            ${masterSearchQuery ? `<button class="btn ghost" type="button" data-action="clear-master-search">Reset</button>` : ""}
+            <input name="query" type="search" aria-label="Cari stok" value="${escapeAttribute(masterSearchQuery)}" placeholder="Cari barang atau lokasi" autocomplete="off" />
+            <select aria-label="Lokasi gudang" name="location">
+              <option value="">Semua lokasi</option>
+              ${optionHtml(storageLocations(),masterLocation)}
+            </select>
+            <button type="button" data-action="clear-master-search">Reset</button>
           </form>
-          <p class="muted">${products.length} barang ditampilkan${masterLowOnly ? " dengan stok menipis" : ""}${masterSearchQuery ? ` untuk "${escapeAttribute(masterSearchQuery)}"` : ""}.</p>
+          <small aria-live="polite" class="stock-count">${products.length} barang${masterLowOnly ? " menipis" : ""}</small>
         </div>
-        ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}
       </div>
+      ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}
         <div class="table-wrap">
           <table>
             <thead>
@@ -2327,8 +2436,8 @@ function renderProductDetailModal(productId) {
     .slice(-5)
     .reverse();
   return `
-    <div class="modal-backdrop" data-action="close-product-detail">
-      <section class="modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+    <dialog class="modal-backdrop product-dialog" aria-labelledby="detail-modal-title" data-action="close-product-detail">
+      <section class="modal detail-modal">
         <div class="modal-head">
           <div>
             <span class="eyebrow">Detail barang</span>
@@ -2356,7 +2465,7 @@ function renderProductDetailModal(productId) {
           <button class="btn ghost" data-route="outbound">Barang keluar</button>
         </div>
       </section>
-    </div>
+    </dialog>
   `;
 }
 
@@ -2491,6 +2600,25 @@ function renderProductRow(product) {
 }
 
 function bindPageEvents() {
+  const refresh=document.querySelector("[data-refresh-stock]");
+  if (refresh) refresh.onclick=async()=>{
+    const request=++viewRequest, generation=stateGeneration;
+    refresh.disabled=true;
+    refresh.textContent="Memuat…";
+    try {
+      const snapshot=await snapshotFor("dashboard",session.userId);
+      if (request!==viewRequest || generation!==stateGeneration || saving) return;
+      state=migrateState(snapshot);
+      render();
+    } catch(error) {
+      if (request!==viewRequest || generation!==stateGeneration) return;
+      if (error.status===401) expireSession();
+      else toast("Stok belum diperbarui. Coba lagi.");
+    } finally {
+      refresh.disabled=false;
+      refresh.textContent="Perbarui";
+    }
+  };
   bindQuantityAndSave();
   document.querySelectorAll("[data-share-trx]").forEach((button) => {
     button.addEventListener("click", () => shareTransaction(button.dataset.shareTrx));
@@ -2501,12 +2629,14 @@ function bindPageEvents() {
     document.querySelector("#stock-lookup")?.addEventListener("submit", event => {
       event.preventDefault();
       masterSearchQuery = event.currentTarget.elements.query.value.trim();
+      masterLocation = "";
       masterLowOnly = false;
       setRoute("master");
     });
     document.querySelectorAll("[data-stock-filter]").forEach(button => {
       button.addEventListener("click", () => {
         masterSearchQuery = "";
+        masterLocation = "";
         masterLowOnly = button.dataset.stockFilter === "low";
         setRoute("master");
       });
@@ -2531,6 +2661,19 @@ function bindPageEvents() {
       openProductDetail(Number(button.dataset.detailProduct));
     });
   });
+  const detailDialog=document.querySelector(".product-dialog");
+  if (detailDialog) {
+    const id=productDetailId;
+    detailDialog.onclose=()=>{
+      if (!detailDialog.isConnected) return;
+      productDetailId=null;
+      detailDialog.remove();
+      const target=document.querySelector(`[data-detail-product="${id}"]`) || document.querySelector("#stock-lookup input");
+      target?.focus({preventScroll:true});
+    };
+    detailDialog.showModal();
+    detailDialog.querySelector(".icon-btn").focus();
+  }
   document.querySelectorAll('[data-action="close-product-detail"]').forEach((button) => {
     button.addEventListener("click", (event) => {
       if (
@@ -2538,8 +2681,7 @@ function bindPageEvents() {
         event.currentTarget.classList.contains("modal-backdrop")
       )
         return;
-      productDetailId = null;
-      render();
+      detailDialog.close();
     });
   });
 
@@ -2568,6 +2710,7 @@ function bindInbound() {
     if (quantity <= 0) return toast("Jumlah harus lebih dari 0.");
     if (!product)
       return toast("Pilih barang dari daftar yang tersedia.");
+    delete draftFields["inbound-add"];
     inboundCart.push({
       productId,
       locationId: product.locationId,
@@ -2580,7 +2723,9 @@ function bindInbound() {
     .addEventListener("click", submitInbound);
   document
     .querySelector('[data-action="clear-inbound"]')
-    .addEventListener("click", () => {
+    .addEventListener("click", async () => {
+      if (!await confirmAction("Kosongkan daftar dan hapus draft di halaman ini?", "Kosongkan")) return;
+      delete draftFields["inbound-add"];
       inboundCart = [];
       render();
     });
@@ -2619,6 +2764,7 @@ function bindOutbound() {
     if (stockFor(productId, sourceId) < quantity + alreadyInCart) {
       return toast("Stok lokasi tidak cukup untuk barang tersebut.");
     }
+    delete draftFields["outbound-add"];
     outboundCart.push({
       productId,
       sourceId,
@@ -2632,7 +2778,9 @@ function bindOutbound() {
     .addEventListener("click", submitOutbound);
   document
     .querySelector('[data-action="clear-outbound"]')
-    .addEventListener("click", () => {
+    .addEventListener("click", async () => {
+      if (!await confirmAction("Kosongkan daftar dan hapus draft di halaman ini?", "Kosongkan")) return;
+      delete draftFields["outbound-add"];
       outboundCart = [];
       render();
     });
@@ -2728,6 +2876,7 @@ function bindPurchase() {
     if (header.type === "ADJUSTMENT" && quantity === 0) return toast("Jumlah koreksi tidak boleh 0.");
     if (!Number.isFinite(quantity) || !Number.isFinite(unitPrice)) return toast("Jumlah dan harga harus angka valid.");
     if (!canUsePurchaseCartHeader(header)) return;
+    delete draftFields["purchase-add"];
     purchaseCart.push(item);
     render();
     const nextItemInput = document.querySelector('#purchase-add input[name="itemName"]');
@@ -2761,7 +2910,9 @@ function bindPurchase() {
     .addEventListener("click", submitPurchase);
   document
     .querySelector('[data-action="clear-purchase"]')
-    .addEventListener("click", () => {
+    .addEventListener("click", async () => {
+      if (!await confirmAction("Kosongkan daftar dan hapus draft di halaman ini?", "Kosongkan")) return;
+      delete draftFields["purchase-add"];
       purchaseCart = [];
       render();
     });
@@ -2871,29 +3022,28 @@ function bindMaster() {
     });
   const masterSearchForm = document.getElementById("master-search-form");
   if (masterSearchForm) {
-    const input=masterSearchForm.elements.query;
-    input.oninput=()=>{
-      masterSearchQuery=input.value;
+    const {query,location}=masterSearchForm.elements;
+    const panel=masterSearchForm.closest(".data-panel");
+    const update=()=>{
+      masterSearchQuery=query.value;
+      masterLocation=location.value;
       const rows=masterVisibleProducts();
-      const panel=masterSearchForm.closest(".data-panel");
       panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
         '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';
-      panel.querySelector(".master-search-block p").textContent=rows.length+" barang ditampilkan";
-
+      panel.querySelector(".stock-count").textContent=rows.length+" barang"+(masterLowOnly?" menipis":"");
+      if (panel.getBoundingClientRect().top<0) panel.scrollIntoView({block:"start"});
     };
-    masterSearchForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      masterSearchQuery = String(form.get("query") || "").trim();
-      render();
-    });
+    query.oninput=update;
+    location.onchange=update;
+    masterSearchForm.onsubmit=event=>{event.preventDefault();update();};
   }
   const clearMasterSearch = document.querySelector(
     '[data-action="clear-master-search"]',
   );
   if (clearMasterSearch) {
     clearMasterSearch.addEventListener("click", () => {
-      masterSearchQuery = "";
+      masterSearchQuery = masterLocation = "";
+      masterLowOnly = false;
       render();
     });
   }
@@ -2951,6 +3101,7 @@ async function saveProduct(input) {
   const product = {name,unit,minStock,locationId};
   if (!(await saveState("product-create",{product}))) return;
   masterLowOnly = false;
+  masterLocation = "";
   masterSearchQuery = name;
   masterModalOpen = false;
   masterEditingProductId = null;
@@ -2990,6 +3141,7 @@ async function submitInbound() {
   const items = inboundCart.map(item=>({productId:item.productId, locationId:item.locationId, quantity:item.quantity}));
   if (!(await saveState("transactions",{transaction,items}))) return;
   inboundCart = [];
+  delete draftFields["inbound-add"];
   toast("Transaksi tersimpan.");
   route = "history";
   historyTab = "transaction";
@@ -3027,6 +3179,7 @@ async function submitOutbound() {
   const items = outboundCart.map(item=>({productId:item.productId, locationId:item.sourceId, quantity:item.quantity}));
   if (!(await saveState("transactions",{transaction,items}))) return;
   outboundCart = [];
+  delete draftFields["outbound-add"];
   toast("Transaksi tersimpan.");
   route = "history";
   historyTab = "transaction";
@@ -3062,6 +3215,7 @@ async function submitPurchase() {
   purchaseFilterDate = first.date;
   purchaseFilterMonth = first.date.slice(0, 7);
   purchaseCart = [];
+  delete draftFields["purchase-add"];
   toast("Catatan belanja tersimpan.");
   route = "purchase";
   render();
@@ -3094,6 +3248,7 @@ function transactionText(trxIdValue) {
 
 function masterStockContextLabel() {
   const filters = [];
+  if (masterLocation) filters.push(locationById(masterLocation)?.name);
   if (masterLowOnly) filters.push("Stok menipis");
   if (masterSearchQuery.trim()) filters.push(`Cari: ${masterSearchQuery.trim()}`);
   return filters.length ? filters.join(" | ") : "Semua stok";
