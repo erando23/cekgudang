@@ -37,7 +37,8 @@ async function remoteSaveCheck(operation) {
     stateGeneration: 0,viewRequest:0,
     snapshotFor:async()=>({revision:2}),app:{}, session:{userId:1}, saving:false,pendingWrite:null, requestKey:()=>"token", toast:()=>({remove(){}}),migrateState:s=>s,AbortSignal,
     structuredClone,
-    fetch: async (_url, options) => {
+    document:{querySelector:()=>null},
+    networkFetch: async (_url, options) => {
       requestBody = JSON.parse(options.body);
       return { status: 200, ok: true, json: async () => ({revision:2}) };
     },

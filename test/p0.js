@@ -184,8 +184,109 @@ async function run(){
     }
   } finally {fixture.close()}
   console.log("API passed",revision);
+  if(process.argv.includes("--ui") || process.argv.includes("--live")) {
+    await stockTest(url,admin,async()=>{
+      const body=move("INBOUND",[{productId:1,locationId:1,quantity:1}]);
+      body.transaction.sourceLocationId=1;
+      await api(staff,"transactions",body);
+      revision++;
+    });
+  }
   if(process.argv.includes("--ui")) await browserTest(url,admin);
   console.log("P0 passed");
+}
+async function stockTest(local,cookie,otherStaff) {
+  const {chromium}=require("../node_modules/.ui-check/node_modules/playwright-core");
+  const browser=await chromium.launch({channel:"chrome"});
+  const base=process.argv.includes("--live")?"https://cravora.web.id":local;
+  try {
+    const page=await browser.newPage({serviceWorkers:"block"});
+    page.setDefaultTimeout(10000);
+    const errors=[];
+    page.on("pageerror",err=>errors.push(err.message));
+    let offline=false;
+    await page.context().route("**/*",async route=>{
+      const req=route.request(),u=new URL(req.url());
+      if(u.origin!==base || req.method()!=="GET") return route.abort();
+      if(u.pathname.startsWith("/api/")){
+        if(offline) return route.abort();
+        const res=await fetch(local+u.pathname+u.search,{headers:{cookie},redirect:"error"});
+        return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
+      }
+      if(!["/","/app.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
+      return route.continue();
+    });
+    await page.goto(base);
+    const input=page.locator("#stock-lookup input");
+    await input.fill("Telur");
+    const refresh=page.locator("[data-refresh-stock]");
+    const list=page.locator(".suggestions");
+    assert.ok((await refresh.boundingBox()).y+(await refresh.boundingBox()).height<=(await list.boundingBox()).y);
+    const synced=await page.evaluate(()=>state.syncedAt);
+    await refresh.click();
+    await page.waitForFunction(old=>state.syncedAt!==old,synced);
+    assert.equal(await input.inputValue(),"Telur");
+    await input.focus();
+    await page.locator(".topbar-title").click();
+    await list.waitFor({state:"hidden"});
+    await refresh.click();
+    await page.waitForFunction(()=>!document.querySelector("[data-refresh-stock]").disabled);
+    assert.equal(await input.inputValue(),"Telur");
+    offline=true;
+    await page.evaluate(()=>syncStock());
+    await page.locator("[data-network].offline:visible").waitFor();
+    offline=false;
+    await page.evaluate(()=>syncStock());
+    await page.locator("[data-network]:visible:not(.offline)").waitFor();
+    await page.evaluate(()=>setRoute("outbound"));
+    const form=page.locator("#outbound-add");
+    await form.locator("[name=sourceId]").selectOption("1");
+    const name=await page.evaluate(()=>productSearchLabel(productById(1)));
+    await form.locator("[name=productSearch]").fill(name);
+    await form.locator("[name=quantity]").fill("2");
+    await form.locator("[type=submit]").click();
+    await page.locator(".cart-row").waitFor();
+    await form.locator("[name=productSearch]").fill(name);
+    const qty=form.locator("[name=quantity]");
+    const max=await page.evaluate(()=>stockFor(1,1));
+    await qty.fill(String(max-1));
+    assert.ok(await form.locator("[type=submit]").isDisabled());
+    await otherStaff();
+    await page.evaluate(()=>syncStock());
+    assert.ok(await form.locator("[type=submit]").isEnabled());
+    assert.ok(await qty.evaluate(el=>document.activeElement===el));
+    await otherStaff();
+    await page.reload();
+    await input.waitFor();
+    await page.evaluate(()=>setRoute("outbound"));
+    assert.equal(await qty.inputValue(),String(max-1));
+    assert.equal(await page.locator(".cart-row").count(),1);
+    assert.match(await page.locator("[data-draft]").innerText(),/Tinjau/);
+    await page.locator('[data-action="submit-outbound"]').click();
+    assert.match(await page.locator(".confirm-box").innerText(),/meninjau/);
+    await page.locator(".confirm-box [value=cancel]").click();
+    await page.evaluate(()=>setRoute("master"));
+    for(const [width,height] of [[740,360],[360,740],[1280,800]]){
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight/2));
+      await page.waitForTimeout(350);
+      const toolbar=await page.locator(".data-toolbar").boundingBox();
+      console.log(width,toolbar); assert.ok(toolbar.y>=-1 && toolbar.y+toolbar.height<height/2);
+      if(width===1280) assert.ok(Math.abs((await page.locator("th").first().boundingBox()).y-toolbar.height)<2);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+      await page.locator(".back-top").click();
+      await page.waitForFunction(()=>window.scrollY===0);
+    }
+    await page.locator("select[name=location]").selectOption("1");
+    await page.locator("#master-search-form input").fill("Telur");
+    for(const status of ["safe","low","empty"]){
+      await page.locator("select[name=status]").selectOption(status);
+      assert.ok(await page.evaluate(key=>masterVisibleProducts().every(p=>p.locationId===1 &&
+        p.name.includes("Telur") && (totalStock(p.id)===0?"empty":totalStock(p.id)<=p.minStock?"low":"safe")===key),status));
+    }
+    assert.deepEqual(errors,[]);
+    console.log("Stock UI passed",base);
+  } finally {await browser.close()}
 }
 async function browserTest(url,cookie){
   const {chromium}=require("../node_modules/.ui-check/node_modules/playwright-core");
@@ -272,9 +373,9 @@ async function browserTest(url,cookie){
       await page.waitForTimeout(400);
       const rect=await search.boundingBox();
       assert.ok(rect.y>=0 && rect.y<150);
-      await page.locator("#master-search-form select").selectOption("2");
+      await page.locator("#master-search-form select[name=location]").selectOption("2");
       assert.ok(await page.evaluate(()=>masterVisibleProducts().every(p=>p.locationId===2)));
-      await page.locator("#master-search-form select").selectOption("");
+      await page.locator("#master-search-form select[name=location]").selectOption("");
       await search.fill(label.toUpperCase());
       await search.press("Enter");
       await page.getByText(label,{exact:true}).first().waitFor();

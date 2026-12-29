@@ -161,6 +161,13 @@ function calendarParams(range) {
 }
 let masterLocation = "";
 let masterLowOnly = false;
+const statuses={all:"Semua status",alert:"Habis & menipis",empty:"Habis",low:"Menipis",safe:"Aman"};
+function matchesStatus(p) {
+  const qty=totalStock(p.id);
+  if (!masterLowOnly) return true;
+  if (masterLowOnly===true || masterLowOnly==="alert") return qty<=p.minStock;
+  return masterLowOnly===(qty===0?"empty":qty<=p.minStock?"low":"safe");
+}
 let masterSearchQuery = "";
 let masterModalOpen = false;
 let masterEditingProductId = null;
@@ -237,7 +244,38 @@ function migrateState(savedState) {
 // Only this tab and the authenticated session that created the draft may resume it.
 const draftKey = "cek.transaction-drafts.v1";
 let draftFields = {};
+let reviews=new Set();
+function hasDraft(t) {
+  return draftFields[t+"-add"] || {inbound:inboundCart,outbound:outboundCart,purchase:purchaseCart}[t]?.length;
+}
+function markReviews() {
+  for (const t of ["inbound","outbound","purchase"]) if (hasDraft(t)) reviews.add(t);
+}
+function available(id,source) {
+  return stockFor(id,source)-outboundCart.reduce((sum,i)=>
+    i.productId===id && i.sourceId===source ? sum+i.quantity : sum,0);
+}
+function cartIssue(type) {
+  const cart={inbound:inboundCart,outbound:outboundCart,purchase:purchaseCart}[type] || [];
+  for (const i of cart) {
+    const p=productById(i.productId);
+    if ((type!=="purchase" || i.productId) && (!p || p.active===false ||
+        (type!=="purchase" && p.locationId!==(i.sourceId || i.locationId))))
+      return "Barang atau lokasinya berubah. Hapus dan pilih ulang barang.";
+    if (type==="outbound" && available(i.productId,i.sourceId)<0)
+      return "Stok "+p.name+" tidak cukup. Tersedia "+stockFor(i.productId,i.sourceId)+" "+p.unit+".";
+  }
+  return "";
+}
+function draftStatus(saved) {
+  const el=document.querySelector("[data-draft]");
+  if (!el) return;
+  const message=pendingWrite ? "Status belum pasti. Ulangi simpan tanpa mengubah input." :
+    hasDraft(route) ? (saved ? "Draft tersimpan di tab ini." : "Draft hanya di memori.") : "";
+  el.textContent=[message,reviews.has(route) && "Data berubah. Tinjau draft sebelum simpan.",cartIssue(route)].filter(Boolean).join(" ");
+}
 function clearTabDrafts() {
+  reviews.clear();
   draftFields = {};
   try { sessionStorage.removeItem(draftKey); } catch {}
 }
@@ -245,15 +283,18 @@ function clearTabDrafts() {
 function persistDrafts() {
   if (!session || isHydrating || saving) return;
   try {
+    for (const type of reviews) if (!hasDraft(type)) reviews.delete(type);
     if (pendingWrite || !(inboundCart.length || outboundCart.length || purchaseCart.length || Object.keys(draftFields).length)) {
       sessionStorage.removeItem(draftKey);
+      draftStatus(false);
       return;
     }
     sessionStorage.setItem(draftKey, JSON.stringify({
       owner:session.userId, login:session.loggedInAt, role:userRole(), revision:state.revision,
-      draftFields,inboundCart,outboundCart,purchaseCart
+      reviews:[...reviews],draftFields,inboundCart,outboundCart,purchaseCart
     }));
-  } catch { /* The in-memory drafts still work when browser storage is unavailable. */ }
+    draftStatus(true);
+  } catch { draftStatus(false); }
 }
 
 function restoreTabDrafts() {
@@ -261,23 +302,21 @@ function restoreTabDrafts() {
     const d=JSON.parse(sessionStorage.getItem(draftKey));
     if (!d) return;
     if (d.owner!==session.userId || d.login!==session.loggedInAt || d.role!==userRole()) return clearTabDrafts();
-    if (d.revision!==state.revision) {
-      clearTabDrafts();
-      toast("Data sudah berubah. Draft lama tidak dimuat agar tidak terjadi transaksi ganda.",5000);
-      return;
-    }
     if (!d.draftFields || typeof d.draftFields!=="object" ||
         ![d.inboundCart,d.outboundCart,d.purchaseCart].every(Array.isArray) ||
-        ![...d.inboundCart,...d.outboundCart].every(item=>productById(item.productId) && Number.isSafeInteger(item.quantity) && item.quantity>0) ||
+        ![...d.inboundCart,...d.outboundCart].every(item=>Number.isSafeInteger(item.productId) && Number.isSafeInteger(item.quantity) && item.quantity>0) ||
         !d.outboundCart.every(item=>Number.isSafeInteger(item.destId) && Number.isSafeInteger(item.sourceId)) ||
         !d.purchaseCart.every(item=>Number.isFinite(item.quantity) && Number.isFinite(item.unitPrice))) throw Error();
     ({draftFields,inboundCart,outboundCart,purchaseCart}=d);
+    reviews=new Set(d.reviews || []);
+    if (d.revision!==state.revision) markReviews();
   } catch { clearTabDrafts(); }
 }
 
 function bindDraftFields() {
   const form=document.querySelector("#inbound-add, #outbound-add, #purchase-add");
   if (!form) return;
+  form.insertAdjacentHTML("beforebegin",'<small role="status" data-draft></small>');
   const key=form.id;
   const fields=draftFields[key];
   const controls=[...form.elements].filter(el=>el.name && !el.disabled &&
@@ -295,7 +334,9 @@ function bindDraftFields() {
       updatePurchasePriceInput(form);
     }
   }
+  validateOutbound();
   const remember=()=>{
+    validateOutbound();
     draftFields[key]=Object.fromEntries(controls.map(el=>[el.name,el.value]));
     persistDrafts();
   };
@@ -334,7 +375,7 @@ function requestKey() {
 }
 
 async function getData(path) {
-  const response = await fetch(API_BASE+"/"+path,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+  const response = await networkFetch(API_BASE+"/"+path,{cache:"no-store",signal:AbortSignal.timeout(15000)});
   if (response.status===401) throw Object.assign(Error("Sesi berakhir"),{status:401});
   if (!response.ok) throw Error("Data belum dapat dimuat");
   const data=await response.json();
@@ -384,11 +425,14 @@ async function saveState(operation, data) {
   }
   saving = true;
   app.inert = true;
+  let rejected=false;
+  const indicator=document.querySelector("[data-draft]");
+  if (indicator) indicator.textContent="Menyimpan…";
   const message = toast("Menyimpan…",0);
   try {
     for (let attempt=0;attempt<2;attempt++) {
       try {
-        const response = await fetch(API_BASE+"/"+endpoint,{
+        const response = await networkFetch(API_BASE+"/"+endpoint,{
           method:patch?"PATCH":"POST", headers:{"Content-Type":"application/json"}, body:pendingWrite.json,
           signal:AbortSignal.timeout(15000)
         });
@@ -397,13 +441,16 @@ async function saveState(operation, data) {
         const payload = await response.json();
         if (generation !== stateGeneration) return false;
         if (response.status===409 && payload.state) {
+          markReviews();
           state = migrateState({...state,...payload.state,purchaseItems:state.purchaseItems,purchaseRecords:state.purchaseRecords});
+          rejected=true;
           pendingWrite = null;
           if (!masterModalOpen) render();
           toast("Data berubah. Periksa kembali input sebelum menyimpan ulang.",6000);
           return false;
         }
         if (response.status>=400 && response.status<500) {
+          rejected=true;
           pendingWrite = null;
           toast(payload.error || "Permintaan ditolak.");
           return false;
@@ -427,6 +474,7 @@ async function saveState(operation, data) {
     message.remove();
     saving = false;
     app.inert = false;
+    if (pendingWrite || rejected) persistDrafts();
   }
 }
 
@@ -1189,6 +1237,10 @@ function bindMobileNavigation() {
   };
 }
 
+document.addEventListener("pointerdown",e=>{
+  const list=document.querySelector("#stock-lookup .suggestions");
+  if (list && !e.target.closest("#stock-lookup")) list.hidden=true;
+});
 function bindStockLookup() {
   const form=document.querySelector("#stock-lookup");
   if (!form) return;
@@ -1318,7 +1370,7 @@ function render() {
   if (!canAccessRoute(route)) route = "dashboard";
   app.innerHTML = `
     <div class="mobile-bar">
-      <strong>Cek Gudang</strong>
+      <strong>Cek Gudang<small data-network></small></strong>
       <button class="btn small secondary" data-action="logout">Keluar akun</button>
       <button class="icon-btn" data-action="toggle-theme" title="Mode gelap" aria-label="Mode gelap" aria-pressed="${theme==="dark"}">${theme === "dark" ? icons.sun : icons.moon}</button>
     </div>
@@ -1329,7 +1381,7 @@ function render() {
           <div class="brand-mark">CG</div>
           <div>
             <div class="brand-title">Cek Gudang</div>
-            <div class="brand-subtitle">Inventaris Cafe</div>
+            <div class="brand-subtitle">Inventaris Cafe</div><small data-network></small>
           </div>
         </div>
         <nav class="nav">
@@ -1401,6 +1453,7 @@ function render() {
       setRoute("master");
     });
   }
+  updateNetwork(connected);
   bindPageEvents();
   bindDraftFields();
   persistDrafts();
@@ -1533,6 +1586,7 @@ function renderDashboard() {
     </button>`;
   return `
     <div class="daily">
+      ${stockTime()}
       <form id="stock-lookup" role="search">
         ${icons.search}
         <input data-slot="input" type="search" aria-label="Cari stok" name="query"
@@ -1540,7 +1594,6 @@ function renderDashboard() {
         <button data-slot="button" data-variant="default">Cari stok</button>
         <div class="suggestions" hidden></div>
       </form>
-      ${stockTime()}
       <div class="stock-overview">
         ${metric("Barang aktif", products.length, "all", "warehouse")}
         ${metric("Stok menipis", low.length, "low", "master")}
@@ -1698,7 +1751,7 @@ function renderCart(cart, type) {
           <section class="cart-group">
             <div class="cart-group-title">${type === "inbound" ? "Penyimpanan" : "Asal"}: ${escapeAttribute(locationById(locationId)?.name || "-")}</div>
             ${items.map((item) => {
-              const product = productById(item.productId);
+              const product = productById(item.productId) || {name:"Barang tidak aktif",unit:""};
               return `
                 <div class="cart-row">
                   <div>
@@ -2362,7 +2415,7 @@ function masterVisibleProducts() {
     return (
       matchesSearch &&
       (!masterLocation || String(product.locationId)===masterLocation) &&
-      (!masterLowOnly || totalStock(product.id) <= product.minStock)
+      matchesStatus(product)
     );
   });
 }
@@ -2391,9 +2444,12 @@ function renderMaster() {
               <option value="">Semua lokasi</option>
               ${optionHtml(storageLocations(),masterLocation)}
             </select>
+            <select name="status" aria-label="Status stok">
+              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${label}</option>`).join("")}
+            </select>
             <button type="button" data-action="clear-master-search">Reset</button>
           </form>
-          <small aria-live="polite" class="stock-count">${products.length} barang${masterLowOnly ? " menipis" : ""}</small>
+          <small aria-live="polite" class="stock-count">${products.length} barang</small>
         </div>
       </div>
       ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}
@@ -2603,13 +2659,13 @@ function bindPageEvents() {
   const refresh=document.querySelector("[data-refresh-stock]");
   if (refresh) refresh.onclick=async()=>{
     const request=++viewRequest, generation=stateGeneration;
+    if (pendingWrite) return toast("Selesaikan penyimpanan sebelumnya dahulu.");
     refresh.disabled=true;
     refresh.textContent="Memuat…";
     try {
       const snapshot=await snapshotFor("dashboard",session.userId);
       if (request!==viewRequest || generation!==stateGeneration || saving) return;
-      state=migrateState(snapshot);
-      render();
+      if (!document.querySelector("dialog[open],.modal-backdrop")) applyStock(snapshot);
     } catch(error) {
       if (request!==viewRequest || generation!==stateGeneration) return;
       if (error.status===401) expireSession();
@@ -2731,8 +2787,21 @@ function bindInbound() {
     });
 }
 
+function validateOutbound() {
+  const form=document.getElementById("outbound-add");
+  if (!form) return;
+  const id=Number(form.productId.value);
+  const left=Math.max(0,available(id,Number(form.sourceId.value)));
+  const invalid=id && Number(form.quantity.value)>left;
+  form.quantity.setCustomValidity(invalid ? "Stok tidak cukup." : "");
+  form.querySelector("output").textContent=id ?
+    (invalid ? "Stok tidak cukup. " : "")+"Sisa setelah keranjang "+left+" "+productById(id).unit : "";
+  form.querySelector("[type=submit]").disabled=!!invalid;
+}
+
 function bindOutbound() {
   const formElement = document.getElementById("outbound-add");
+  formElement.quantity.after(document.createElement("output"));
   bindProductSearch(formElement, "sourceId");
   formElement.sourceId.addEventListener("change", () =>
     updateProductSelectForLocation(formElement, "sourceId"),
@@ -3030,11 +3099,12 @@ function bindMaster() {
       const rows=masterVisibleProducts();
       panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
         '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';
-      panel.querySelector(".stock-count").textContent=rows.length+" barang"+(masterLowOnly?" menipis":"");
+      panel.querySelector(".stock-count").textContent=rows.length+" barang";
       if (panel.getBoundingClientRect().top<0) panel.scrollIntoView({block:"start"});
     };
     query.oninput=update;
     location.onchange=update;
+    masterSearchForm.elements.status.onchange=e=>{masterLowOnly=e.target.value==="all"?false:e.target.value;update();};
     masterSearchForm.onsubmit=event=>{event.preventDefault();update();};
   }
   const clearMasterSearch = document.querySelector(
@@ -3120,11 +3190,12 @@ async function deleteProduct(productId) {
 }
 
 async function submitInbound() {
+  if (!pendingWrite && cartIssue(route)) return toast(cartIssue(route));
   if (saving) return;
   if (!inboundCart.length) return toast("Daftar barang masuk masih kosong.");
   if (
     !(await confirmAction(
-      `Simpan ${inboundCart.length} item barang masuk sebagai satu transaksi?`,
+      (reviews.has(route) ? "Data berubah. Sudah meninjau draft dengan stok terbaru? " : "") + `Simpan ${inboundCart.length} item barang masuk sebagai satu transaksi?`,
     ))
   )
     return;
@@ -3152,6 +3223,7 @@ async function submitInbound() {
 }
 
 async function submitOutbound() {
+  if (!pendingWrite && cartIssue(route)) return toast(cartIssue(route));
   if (saving) return;
   if (!outboundCart.length) return toast("Daftar barang keluar masih kosong.");
   for (const item of outboundCart) {
@@ -3161,7 +3233,7 @@ async function submitOutbound() {
   }
   if (
     !(await confirmAction(
-      `Simpan ${outboundCart.length} item barang keluar sebagai satu transaksi?`,
+      (reviews.has(route) ? "Data berubah. Sudah meninjau draft dengan stok terbaru? " : "") + `Simpan ${outboundCart.length} item barang keluar sebagai satu transaksi?`,
     ))
   )
     return;
@@ -3190,6 +3262,7 @@ async function submitOutbound() {
 }
 
 async function submitPurchase() {
+  if (!pendingWrite && cartIssue(route)) return toast(cartIssue(route));
   if (saving) return;
   if (!purchaseCart.length) return toast("Daftar belanja masih kosong.");
   const first = purchaseCart[0];
@@ -3197,7 +3270,7 @@ async function submitPurchase() {
   if (!outlet || outlet.type !== "DESTINATION") return toast("Outlet wajib memakai lokasi tujuan.");
   if (
     !(await confirmAction(
-      `Simpan ${purchaseCart.length} item ${first.type === "ADJUSTMENT" ? "koreksi" : "belanja"} dengan total ${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}?`,
+      (reviews.has(route) ? "Data berubah. Sudah meninjau draft dengan stok terbaru? " : "") + `Simpan ${purchaseCart.length} item ${first.type === "ADJUSTMENT" ? "koreksi" : "belanja"} dengan total ${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}?`,
     ))
   )
     return;
@@ -3249,7 +3322,7 @@ function transactionText(trxIdValue) {
 function masterStockContextLabel() {
   const filters = [];
   if (masterLocation) filters.push(locationById(masterLocation)?.name);
-  if (masterLowOnly) filters.push("Stok menipis");
+  if (masterLowOnly) filters.push(statuses[masterLowOnly] || statuses.alert);
   if (masterSearchQuery.trim()) filters.push(`Cari: ${masterSearchQuery.trim()}`);
   return filters.length ? filters.join(" | ") : "Semua stok";
 }
@@ -3341,5 +3414,108 @@ async function confirmExcelImport() {
   render();
 }
 
+let connected=navigator.onLine;
+function updateNetwork(ok) {
+  connected=ok && navigator.onLine;
+  document.querySelectorAll("[data-network]").forEach(el=>{
+    el.textContent=connected?"Online":"Offline";
+    el.classList.toggle("offline",!connected);
+  });
+}
+async function networkFetch(...args) {
+  try {
+    const response=await fetch(...args);
+    updateNetwork(response.status<500);
+    return response;
+  } catch(error) {
+    updateNetwork(false);
+    throw error;
+  }
+}
+function applyStock(snapshot) {
+  if (snapshot.revision<state.revision) return;
+  if (snapshot.revision!==state.revision) markReviews();
+  state=migrateState({...state,...snapshot,purchaseRecords:state.purchaseRecords,purchaseItems:state.purchaseItems});
+  const top=window.scrollY;
+  if (route==="dashboard") {
+    const input=document.querySelector("#stock-lookup input");
+    const global=document.querySelector(".global-search input");
+    const focused=document.activeElement;
+    const open=!document.querySelector(".suggestions").hidden;
+    const start=focused.selectionStart,end=focused.selectionEnd;
+    render();
+    for (const [old,selector] of [[input,"#stock-lookup input"],[global,".global-search input"]]) {
+      if (!old) continue;
+      const next=document.querySelector(selector);
+      next.value=old.value;
+      if (old===focused) {
+        next.focus({preventScroll:true});
+        next.setSelectionRange(start,end);
+      }
+    }
+    if (!open) document.querySelector(".suggestions").hidden=true;
+  } else {
+    const time=document.querySelector(".stock-time");
+    if (time) {
+      const box=document.createElement("div");
+      box.innerHTML=stockTime();
+      time.replaceChildren(...box.querySelectorAll("span"),time.querySelector("button"));
+    }
+    const panel=document.querySelector("[data-page=master] .data-panel");
+    if (panel) {
+      const rows=masterVisibleProducts();
+      panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
+        '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';
+      panel.querySelector(".stock-count").textContent=rows.length+" barang";
+    }
+    const form=document.querySelector("#inbound-add,#outbound-add");
+    if (form) {
+      const location=form.sourceId?.value || "";
+      form.querySelector("datalist").innerHTML=productOptionHtml(location);
+      form.productSearch.disabled=!productOptionsForLocation(location).length;
+      form.productSearch.dispatchEvent(new Event("input"));
+      validateOutbound();
+    }
+    persistDrafts();
+  }
+  window.scrollTo(0,top);
+}
+let syncing=false;
+function canSync() {
+  return session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
+    ["dashboard","master","inbound","outbound","purchase"].includes(route) &&
+    !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
+}
+async function syncStock() {
+  if (syncing || !canSync()) return;
+  syncing=true;
+  const generation=stateGeneration,request=viewRequest;
+  try {
+    const snapshot=await snapshotFor("dashboard",session.userId);
+    if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
+    updateNetwork(true);
+    if (snapshot.revision!==state.revision) applyStock(snapshot);
+    else {
+      state.syncedAt=snapshot.syncedAt;
+      const time=document.querySelector(".stock-time span");
+      if (time) time.textContent="Stok disinkronkan "+formatDate(state.syncedAt);
+    }
+  } catch(error) {
+    if (generation!==stateGeneration) return;
+    if (error.status===401) expireSession();
+    else updateNetwork(false);
+  } finally { syncing=false; }
+}
+const backTop=document.createElement("button");
+backTop.className="back-top btn";
+backTop.textContent="↑ Atas";
+backTop.hidden=true;
+backTop.onclick=()=>window.scrollTo(0,0);
+document.body.append(backTop);
+window.addEventListener("scroll",()=>{backTop.hidden=!session || window.scrollY<window.innerHeight;},{passive:true});
+window.addEventListener("offline",()=>updateNetwork(false));
+window.addEventListener("online",syncStock);
+document.addEventListener("visibilitychange",syncStock);
+if (API_BASE) setInterval(syncStock,20000);
 if (API_BASE) hydrateStateFromBackend();
 else render();

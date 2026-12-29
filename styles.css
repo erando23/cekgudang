@@ -795,3 +795,35 @@ dialog header,.confirm-box form div { display:flex; justify-content:space-betwee
   [data-page=master] .master-search { grid-template-columns:minmax(0,1fr) minmax(0,35%) auto; }
   .master-search input { grid-column:auto; }
 }
+[data-network], [data-draft], #outbound-add output { display:block; color:var(--accent-text); font-size:12px; font-weight:600; }
+[data-network].offline, #outbound-add:has(input:invalid:not(:placeholder-shown)) output { color:var(--danger); }
+[data-draft]:not(:empty) { margin-block:8px; }
+.back-top { position:fixed; right:16px; bottom:24px; z-index:12; box-shadow:var(--shadow-hover); }
+.back-top[hidden], body:has(.save-bar.pinned,.modal-backdrop) .back-top { display:none; }
+#stock-lookup { flex-wrap:wrap; }
+#stock-lookup .suggestions { position:static; flex:0 0 100%; min-width:0; }
+[data-page=master] .master-search { grid-template-columns:minmax(0,1fr) minmax(0,25%) minmax(0,23%) auto; }
+@media(min-width:1101px) {
+  [data-page=master] .table-wrap { overflow:visible; }
+  [data-page=master] th { position:sticky; top:94px; background:var(--card); z-index:3; box-shadow:0 1px var(--border); }
+  [data-page=master] .data-toolbar { height:94px; }
+}
+@media(max-width:980px) {
+  .back-top { bottom:calc(80px + var(--safe)); }
+}
+@media(max-width:600px) {
+  [data-page=master] .master-search { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+  .master-search input { grid-column:1/-1; }
+  .master-search select { padding-inline:4px; }
+}
+@media(max-height:500px) and (orientation:landscape) and (max-width:980px) {
+  body:has([data-page=master]) .mobile-bar { position:static; }
+  [data-page=master] .data-toolbar { top:0; }
+  [data-page=master] .data-panel { scroll-margin-top:0; }
+  [data-page=master] .master-search { grid-template-columns:minmax(0,1fr) 25% 24% auto; }
+  .master-search input { grid-column:auto; }
+  [data-page=master] .table-wrap tbody tr { grid-template-columns:2fr 1fr 1fr 1fr; padding:4px; }
+  body:has([data-page=master]) .bottom-nav button { flex-direction:row; min-height:40px; }
+  .back-top { bottom:58px; }
+}
+[data-page=master] .data-panel:hover { transform:none; }
