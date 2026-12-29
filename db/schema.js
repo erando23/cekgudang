@@ -6,6 +6,17 @@ const users = sqliteTable("users", {
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
   role: text("role").notNull(),
+  active: integer("active").notNull().default(1),
+  sessionVersion: integer("session_version").notNull().default(0),
+});
+
+const userEvents = sqliteTable("user_events", {
+  id: integer("id").primaryKey(),
+  createdAt: text("created_at").notNull(),
+  actorId: integer("actor_id").notNull().references(() => users.id),
+  userId: integer("user_id").notNull().references(() => users.id),
+  action: text("action").notNull(),
+  details: text("details").notNull(),
 });
 
 const locations = sqliteTable("locations", {
@@ -73,8 +84,16 @@ const purchaseItems = sqliteTable("purchase_items", {
   subtotal: real("subtotal").notNull(),
 });
 
+const receipts = sqliteTable("receipts", {
+  actor: integer("actor").notNull(),
+  token: text("token").notNull(),
+  digest: text("digest").notNull(),
+}, table => [primaryKey({ columns: [table.actor, table.token] })]);
+
 module.exports = {
+  receipts,
   users,
+  userEvents,
   locations,
   products,
   productStocks,

@@ -1,0 +1,154 @@
+const revisionSQL = "SELECT value FROM app_meta WHERE key='state_revision'";
+const productsSQL = "SELECT id,name,unit,min_stock AS minStock,location_id AS locationId,active FROM products";
+const stockSQL = "SELECT product_id AS productId,location_id AS locationId,quantity FROM product_stocks";
+const locationsSQL = "SELECT id,name,type FROM locations ORDER BY id";
+
+const indexStatements = [
+    "CREATE INDEX IF NOT EXISTS tx_recent ON transactions(created_at,id)",
+    "CREATE INDEX IF NOT EXISTS tx_kind ON transactions(type)",
+    "CREATE INDEX IF NOT EXISTS lines_tx ON transaction_items(transaction_id)",
+    "CREATE INDEX IF NOT EXISTS lines_product ON transaction_items(product_id,transaction_id)",
+    "CREATE INDEX IF NOT EXISTS purchases_owner ON purchase_records(user_id)",
+    "CREATE INDEX IF NOT EXISTS prices_product ON purchase_items(product_id,id)",
+    "CREATE INDEX IF NOT EXISTS purchases_lines ON purchase_items(purchase_id)"
+];
+
+async function indexes(db) {
+  await db.batch(indexStatements, "write");
+}
+
+// Remote deployments may extend an existing schema, never seed or rewrite records.
+async function upgradeExisting(db) {
+  const required = ["user_events","user_events_action","receipts",
+    ...indexStatements.map(sql=>sql.split(" ")[5])];
+  const schema = await db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','index')");
+  const names = new Set(schema.rows.map(row=>row.name));
+  if (required.every(name=>names.has(name))) return;
+  const tx = await db.transaction("write");
+  try {
+    const snapshot = async () => {
+      const tables = ["users","locations","products","product_stocks","transactions",
+        "transaction_items","purchase_records","purchase_items","app_meta"];
+      const counts = tables.map(name=>"(SELECT count(*) FROM "+name+") AS "+name);
+      const result = await tx.execute("SELECT "+counts.join(",")+
+        ", (SELECT value FROM app_meta WHERE key='state_revision') AS revision"+
+        ", (SELECT count(*) FROM transaction_items WHERE location_id IS NULL) AS missingLocations"+
+        ", (SELECT count(*) FROM users WHERE role='ADMIN') AS admins");
+      return result.rows[0];
+    };
+    const before = await snapshot();
+    if (!before.admins || before.revision == null) throw Error("Database produksi belum siap.");
+    await require("./users").addAccountSchema(tx);
+    await tx.execute("CREATE TABLE IF NOT EXISTS receipts (actor INTEGER NOT NULL, token TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(actor, token))");
+    for (const sql of indexStatements) await tx.execute(sql);
+    const after = await snapshot();
+    if (JSON.stringify(before)!==JSON.stringify(after)) throw Error("Verifikasi migrasi gagal.");
+    await tx.commit();
+    console.info("Schema upgrade verified", JSON.stringify(after));
+  } finally { tx.close(); }
+}
+
+function purchaseFilter(user) {
+  return user.role==="ADMIN" ? "1" : user.role==="AKUNTAN" ? "r.user_id="+Number(user.id) : "0";
+}
+
+async function stocks(db,user) {
+  const queries = [revisionSQL,"SELECT id,name,username,role FROM users ORDER BY id",locationsSQL,
+    productsSQL+" ORDER BY id",stockSQL+" ORDER BY product_id,location_id"];
+  if (user.role!=="STAFF") queries.push(
+    "SELECT productId,unitPrice,date FROM (SELECT i.product_id productId,i.unit_price unitPrice,r.date,"+
+    "ROW_NUMBER() OVER (PARTITION BY i.product_id ORDER BY r.created_at DESC,i.id DESC) rn "+
+    "FROM purchase_items i JOIN purchase_records r ON r.id=i.purchase_id WHERE i.product_id IS NOT NULL "+
+    "AND i.unit_price>0 AND r.type='PURCHASE' AND "+purchaseFilter(user)+") WHERE rn=1");
+  const [rev,users,locations,products,quantities,prices] = await db.batch(queries,"read");
+  return {revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
+    products:products.rows.map(p=>({...p,active:Boolean(p.active)})),productStocks:quantities.rows,
+    prices:Object.fromEntries((prices?.rows||[]).map(p=>[p.productId,{item:{unitPrice:p.unitPrice},record:{date:p.date}}]))};
+}
+
+async function purchases(db,user) {
+  const filter=purchaseFilter(user);
+  const [rev,records,items]=await db.batch([revisionSQL,
+    "SELECT id,outlet_location_id outletLocationId,user_id userId,date,note,type,created_at createdAt FROM purchase_records r WHERE "+filter+" ORDER BY date,created_at,id",
+    "SELECT i.id,purchase_id purchaseId,product_id productId,free_name freeName,quantity,unit,unit_price unitPrice,subtotal FROM purchase_items i JOIN purchase_records r ON r.id=i.purchase_id WHERE "+filter+" ORDER BY i.id"
+  ],"read");
+  return {revision:rev.rows[0].value,purchaseRecords:records.rows,purchaseItems:items.rows};
+}
+
+// Limit by transaction before joining its lines, so multi-location records stay together.
+async function history(db,params,dashboard=false) {
+  const page = dashboard ? 1 : Number(params.get("page")||1);
+  const product = dashboard ? 0 : Number(params.get("productId")||0);
+  if (!Number.isSafeInteger(page)||page<1||page>10000000||!Number.isSafeInteger(product)||product<0) return null;
+  const size = dashboard ? 5 : 9;
+  const args = product ? [product] : [];
+  let from = " FROM transactions t";
+  if (product) {
+    from += " JOIN transaction_items line ON line.transaction_id=t.id WHERE line.product_id=?";
+    if (params.get("period")==="month") {
+      from+=" AND t.created_at>=?";
+      args.push(new Date(Date.now()-30*86400000).toISOString());
+    }
+  }
+  // Local calendar boundaries supplied as UTC instants. Keep the index usable.
+  const start=params.get("start"), end=params.get("end");
+  const bounded=start!==null || end!==null;
+  if (bounded) {
+    if (![start,end].every(value=>value && Number.isFinite(Date.parse(value)) &&
+        new Date(value).toISOString()===value) || start>=end) return null;
+    if (!dashboard) {
+      from+=(product?" AND":" WHERE")+" t.created_at>=? AND t.created_at<?";
+      args.push(start,end);
+    }
+  }
+  const kind=params.get("kind");
+  if (!dashboard && kind) {
+    if (!["INBOUND","OUTBOUND"].includes(kind)) return null;
+    from+=(product||bounded?" AND":" WHERE")+" t.type=?";
+    args.push(kind);
+  }
+  const selection = "SELECT t.id"+(product?",line.id lineId":"")+from+
+    " ORDER BY t.created_at DESC,t.id DESC"+(product?",line.id DESC":"")+" LIMIT ? OFFSET ?";
+  const [rev,count,rows,daily]=await db.batch([revisionSQL,
+    dashboard
+      ? "SELECT 'INBOUND' type,count(*) n FROM transactions WHERE type='INBOUND' UNION ALL SELECT 'OUTBOUND',count(*) FROM transactions WHERE type='OUTBOUND'"
+      : {sql:"SELECT count(*) n"+from,args},
+    {sql:"WITH selected AS ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
+      "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity "+
+      "FROM selected s JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
+      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
+    ...(dashboard && bounded ? [{sql:"SELECT type,count(*) n FROM transactions WHERE created_at>=? AND created_at<? GROUP BY type",args:[start,end]}] : [])
+  ],"read");
+  const counts=Object.fromEntries(count.rows.map(r=>[r.type,r.n]));
+  const transactions=new Map(),transactionItems=[];
+  for(const {itemId,productId,locationId,quantity,...tx} of rows.rows){
+    transactions.set(tx.id,tx);
+    if(itemId!=null) transactionItems.push({id:itemId,transactionId:tx.id,productId,locationId,quantity});
+  }
+  const inboundCount=counts.INBOUND||0,outboundCount=counts.OUTBOUND||0;
+  const dayCounts=Object.fromEntries((daily?.rows||[]).map(r=>[r.type,r.n]));
+  return {revision:rev.rows[0].value,...(dashboard?{inboundCount,outboundCount}:{}),page,
+    ...(daily?{todayInbound:dayCounts.INBOUND||0,todayOutbound:dayCounts.OUTBOUND||0}:{}),
+    pageCount:Math.max(1,Math.ceil((dashboard?inboundCount+outboundCount:count.rows[0].n)/size)),
+    transactions:[...transactions.values()],transactionItems};
+}
+
+// Only load rows needed to validate the command, inside the same write transaction.
+async function context(tx,input) {
+  const movement=input.operation==="transactions";
+  const purchase=input.operation==="purchase";
+  const ids=Array.isArray(input.items)?[...new Set(input.items.map(i=>i?.productId).filter(Number.isSafeInteger))]:[];
+  const filter=" IN (SELECT value FROM json_each(?))";
+  const args=[JSON.stringify(ids)];
+  const queries=[revisionSQL,locationsSQL];
+  if (movement || purchase) {
+    queries.push({sql:productsSQL+" WHERE id"+filter,args},
+      {sql:movement?stockSQL+" WHERE product_id"+filter:"SELECT 0 WHERE 0",args:movement?args:[]},
+      {sql:"SELECT id FROM "+(movement?"transactions":"purchase_records")+" WHERE id=?",args:[String(input.transaction?.id??input.record?.id??"")]});
+  } else queries.push(productsSQL);
+  const [rev,locations,products,stock,existing]=await tx.batch(queries);
+  return {revision:rev.rows[0].value,locations:locations.rows,products:products.rows.map(p=>({...p,active:Boolean(p.active)})),
+    productStocks:stock?.rows||[],transactions:existing?.rows||[],purchaseRecords:existing?.rows||[]};
+}
+
+module.exports={indexes,upgradeExisting,stocks,history,purchases,context};

@@ -37,10 +37,38 @@ STAFF_PASSWORD=password-staff-kuat
 ```
 
 Pada development, jika `TURSO_DATABASE_URL` tidak diisi, server memakai SQLite lokal di `data/cekgudang.db`.
-Saat `NODE_ENV=production`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, dan ketiga password akun wajib diisi; server akan berhenti jika salah satunya belum ada. Sesi login disimpan dalam cookie `HttpOnly` dan berakhir setelah 6 jam.
+Saat `NODE_ENV=production`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, dan `SESSION_SECRET` wajib diisi. Ketiga password awal hanya diperlukan untuk membuat akun pada database kosong. Sesi login disimpan dalam cookie `HttpOnly` dan berakhir setelah 6 jam.
 Setiap penyimpanan state memakai revision check. Jika data sudah berubah di browser lain, penyimpanan ditolak dan data terbaru dimuat agar perubahan lama tidak menimpa data baru.
 
-## Akun Login Development Lokal
+### Penyimpanan dan pemulihan input
+
+- Browser mengirim perubahan lewat POST ke `/api/products`, `/api/transactions`, `/api/purchases` atau `/api/import`. Edit barang memakai `PATCH /api/products/:id`. PUT seluruh state ditolak. Muat ulang tab lama sebelum mulai input.
+- Server mencatat ID permintaan di tabel `receipts` dalam transaksi yang sama dengan perubahan stok dan revisi. Jika respons hilang, browser mencoba sekali lagi. Bila status masih belum pasti, kirim ulang input yang sama tanpa menutup tab. Setelah refresh, periksa riwayat sebelum mengulangi transaksi.
+- Saat sesi berakhir, input dan keranjang disimpan di memori tab hingga login kembali dengan akun dan peran yang sama. Logout manual, refresh, pindah akun, atau menutup tab menghapus draf.
+- Admin melihat semua belanja, Akuntan hanya miliknya sendiri, Staff tidak menerima data belanja. Nama barang nonaktif tetap dicadangkan untuk menjaga histori.
+- `npm test` menjalankan regresi dan tes API dengan SQLite terisolasi. `npm run test:ui` memakai Chrome dan Playwright Core lokal di `node_modules/.ui-check/node_modules`.
+
+### API pembacaan
+
+Semua endpoint berikut membutuhkan sesi aktif. Respons menyertakan revisi dan identitas pemilik sesi. Setelah penulisan, server mengembalikan nomor revisi. Browser memuat ulang data yang diperlukan untuk tampilan berikutnya.
+
+| Endpoint | Data |
+|---|---|
+| `GET /api/stocks` | Master, lokasi, stok, pengguna tanpa password, dan harga terakhir sesuai peran. GET /api/state menjadi alias data stok tanpa histori. |
+| `GET /api/dashboard` | Jumlah transaksi masuk dan keluar serta lima transaksi terbaru. |
+| `GET /api/history?page=2` | Sembilan transaksi per halaman beserta seluruh barisnya, diurutkan dari transaksi terbaru saat memilih halaman. |
+| `GET /api/history?productId=1&period=month&page=1` | Sembilan pergerakan barang dalam 30 hari terakhir. Tanpa period, semua tanggal dapat ditelusuri. |
+| `GET /api/purchases` | Catatan dan item belanja saat membuka menu Belanja. Admin dapat membaca semuanya, Akuntan hanya miliknya sendiri. Staff menerima HTTP 403. |
+
+Uji beban lokal di `test/p0.js` memakai data sintetis dalam SQLite sementara. Tes membandingkan 1.000 dan 25.000 transaksi dengan satu baris per transaksi tambahan. Waktu baca adalah median lima permintaan HTTP lokal per endpoint. Waktu tulis mengukur satu transaksi masuk per ukuran. Angka ini bergantung pada komputer dan beban saat tes.
+
+## Manajemen pengguna
+
+Admin membuka menu **Pengguna** untuk tambah atau edit akun, mengatur role, reset password (10–128 karakter), mengaktifkan atau menonaktifkan akun, dan mengakhiri semua sesi. Minimal satu Admin harus tetap aktif. Perubahan username, role, status atau password mengakhiri sesi lama pada permintaan berikutnya. Login ulang setelah migrasi pertama. Tanpa SESSION_SECRET di lokal, sesi berakhir saat server dimulai ulang.
+
+Database menjadi sumber data akun. Perubahan variabel password awal tidak mereset akun yang sudah ada. Inisialisasi menambahkan kolom active dan session_version serta tabel user_events. Akun lama dipertahankan, termasuk ID dan referensi transaksi. Sebelum deploy, periksa bahwa database memiliki Admin dengan password yang diketahui dan buat cadangan. Gunakan menu Pengguna untuk memastikan perubahan tercatat. Riwayat login berhasil dan audit hanya tersedia sejak fitur ini diaktifkan.
+
+## Akun Login Development Lokal (database baru)
 
 - Admin: `erando23` / `erando23`
 - Akuntan: `vivi` / `vivi2468`
@@ -67,8 +95,8 @@ Server hanya melayani aset frontend yang diizinkan; source, database, env, dan f
 - Dashboard total barang, low stock, dan transaksi terbaru.
 - Master Data dengan tambah barang single item untuk Admin dan Staff.
 - Admin dapat nonaktifkan barang dan import Excel.
-- Staff dapat mengakses semua halaman kecuali Belanja dan bulk input Excel.
-- Akuntan dapat mengakses semua halaman kecuali bulk input Excel dan Dashboard Belanja.
+- Staff dapat mengakses semua halaman kecuali Pengguna, Belanja dan bulk input Excel.
+- Akuntan dapat mengakses semua halaman kecuali Pengguna, bulk input Excel dan Dashboard Belanja.
 - Barang Masuk multi-item dalam satu ID transaksi.
 - Barang Keluar multi-item dengan validasi stok cukup.
 - Riwayat transaksi per card dan histori per barang 30 hari terakhir.

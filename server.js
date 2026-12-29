@@ -1,3 +1,4 @@
+const inventory = require("./inventory");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -7,9 +8,10 @@ const ExcelJS = require("exceljs");
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const PROTECT_DATA = IS_PRODUCTION || Boolean(process.env.TURSO_DATABASE_URL && !process.env.TURSO_DATABASE_URL.startsWith("file:"));
 const SESSION_COOKIE = "cekgudang_session";
 const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
-const SESSION_SECRET = process.env.SESSION_SECRET || "cekgudang-local-session-secret";
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32);
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
 const ROOT = __dirname;
@@ -29,6 +31,8 @@ function accountPassword(name, fallback) {
   return process.env[name] || fallback;
 }
 
+const { migrateAccounts, logEvent, handleUsers } = require("./users");
+if (!process.env.TURSO_DATABASE_URL) ensureDataDir();
 const db = createClient({
   url: process.env.TURSO_DATABASE_URL || LOCAL_DB_URL,
   authToken: process.env.TURSO_AUTH_TOKEN,
@@ -36,12 +40,13 @@ const db = createClient({
 
 const loginAttempts = new Map();
 
-const seedState = {
-  users: [
+const initialAccounts = () => [
     { id: 1, name: "Erando", username: "erando23", password: accountPassword("ADMIN_PASSWORD", "erando23"), role: "ADMIN" },
     { id: 2, name: "Vivi", username: "vivi", password: accountPassword("ACCOUNTANT_PASSWORD", "vivi2468"), role: "AKUNTAN" },
     { id: 3, name: "Lusi", username: "lusi", password: accountPassword("STAFF_PASSWORD", "lusi1357"), role: "STAFF" },
-  ],
+  ];
+
+const seedState = {
   locations: [
     { id: 1, name: "Gudang Utama", type: "STORAGE" },
     { id: 2, name: "Freezer A", type: "STORAGE" },
@@ -83,6 +88,7 @@ const mimeTypes = {
 const publicFiles = new Map([
   ["/", "index.html"],
   ["/index.html", "index.html"],
+  ["/user-admin.js", "user-admin.js"],
   ["/app.js", "app.js"],
   ["/styles.css", "styles.css"],
   ["/template-nota-belanja.csv", "template-nota-belanja.csv"],
@@ -102,8 +108,8 @@ function verifyPassword(password, storedPassword) {
   return actualHash.length === expectedHash.length && crypto.timingSafeEqual(actualHash, expectedHash);
 }
 
-function createSessionToken(userId, now = Date.now()) {
-  const payload = Buffer.from(JSON.stringify({ userId, loggedInAt: new Date(now).toISOString(), exp: now + SESSION_TTL_MS })).toString("base64url");
+function createSessionToken(userId, now = Date.now(), version = 0) {
+  const payload = Buffer.from(JSON.stringify({ userId, version, loggedInAt: new Date(now).toISOString(), exp: now + SESSION_TTL_MS })).toString("base64url");
   const signature = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
   return `${payload}.${signature}`;
 }
@@ -147,8 +153,8 @@ async function authenticatedUser(request) {
   const session = requestSession(request);
   if (!session) return null;
   const result = await db.execute({
-    sql: "SELECT id, name, username, role FROM users WHERE id = ?",
-    args: [session.userId],
+    sql: "SELECT id, name, username, role FROM users WHERE id = ? AND active = 1 AND session_version = ?",
+    args: [session.userId, session.version ?? -1],
   });
   const row = result.rows[0];
   return row
@@ -229,8 +235,8 @@ function normalizeState(rawState) {
 }
 
 async function initDb() {
-  if (!process.env.TURSO_DATABASE_URL) ensureDataDir();
   await db.execute("PRAGMA foreign_keys = ON");
+  if (PROTECT_DATA) return inventory.upgradeExisting(db);
   await db.execute(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY,
@@ -241,6 +247,7 @@ async function initDb() {
     )
   `);
   await migrateUserRoleConstraint();
+  await migrateAccounts(db);
   await db.execute(`
     CREATE TABLE IF NOT EXISTS locations (
       id INTEGER PRIMARY KEY,
@@ -315,36 +322,30 @@ async function initDb() {
       value INTEGER NOT NULL
     )
   `);
+  await inventory.indexes(db);
+  await db.execute("CREATE TABLE IF NOT EXISTS receipts (actor INTEGER NOT NULL, token TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(actor, token))");
   await db.execute("INSERT OR IGNORE INTO app_meta (key, value) VALUES ('state_revision', 0)");
 
-  const userCount = await db.execute("SELECT COUNT(*) AS count FROM users");
-  const shouldSeed = Number(userCount.rows[0].count) === 0;
-  await syncApplicationUsers();
+  const bootstrap = await db.transaction("write");
+  let shouldSeed;
+  try {
+    shouldSeed = !(await bootstrap.execute("SELECT 1 FROM users LIMIT 1")).rows.length;
+    if (shouldSeed) {
+      for (const user of initialAccounts()) {
+        await bootstrap.execute({
+          sql: "INSERT INTO users(id,name,username,password,role) VALUES(?,?,?,?,?)",
+          args: [user.id,user.name,user.username,hashPassword(user.password),user.role],
+        });
+      }
+    }
+    await bootstrap.commit();
+  } finally { bootstrap.close(); }
   if (shouldSeed) {
-    const legacyState = fs.existsSync(LEGACY_JSON_FILE)
+    const legacyState = process.env.NODE_ENV !== "test" && fs.existsSync(LEGACY_JSON_FILE)
       ? JSON.parse(fs.readFileSync(LEGACY_JSON_FILE, "utf8"))
       : seedState;
-    await writeState(normalizeState(legacyState), null);
+    await replaceInventory(legacyState);
   }
-}
-
-async function syncApplicationUsers() {
-  for (const user of seedState.users) {
-    const existing = await db.execute({ sql: "SELECT password FROM users WHERE id = ?", args: [user.id] });
-    const storedPassword = String(existing.rows[0]?.password || "");
-    const passwordHash = verifyPassword(user.password, storedPassword) ? storedPassword : hashPassword(user.password);
-    await exec(
-      `INSERT INTO users (id, name, username, password, role)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         name = excluded.name,
-         username = excluded.username,
-         password = excluded.password,
-         role = excluded.role`,
-      [user.id, user.name, user.username, passwordHash, user.role],
-    );
-  }
-  await exec("DELETE FROM users WHERE username IN ('admin', 'staff')");
 }
 
 async function migrateUserRoleConstraint() {
@@ -393,83 +394,6 @@ async function migrateTransactionItemLocations() {
   `);
 }
 
-async function readState(executor = db) {
-  const statements = [
-    "SELECT value FROM app_meta WHERE key = 'state_revision'",
-    "SELECT id, name, username, role FROM users ORDER BY id",
-    "SELECT id, name, type FROM locations ORDER BY id",
-    "SELECT id, name, unit, min_stock, location_id, active FROM products ORDER BY id",
-    "SELECT product_id, location_id, quantity FROM product_stocks ORDER BY product_id, location_id",
-    "SELECT id, type, user_id, source_location_id, dest_location_id, created_at FROM transactions ORDER BY created_at, id",
-    "SELECT id, transaction_id, product_id, location_id, quantity FROM transaction_items ORDER BY id",
-    "SELECT id, outlet_location_id, user_id, date, note, type, created_at FROM purchase_records ORDER BY date, created_at, id",
-    "SELECT id, purchase_id, product_id, free_name, quantity, unit, unit_price, subtotal FROM purchase_items ORDER BY id",
-  ];
-  const results = executor === db ? await executor.batch(statements, "read") : await executor.batch(statements);
-  const [revision, users, locations, products, productStocks, transactions, transactionItems, purchaseRecords, purchaseItems] = results;
-
-  return {
-    revision: Number(revision.rows[0]?.value || 0),
-    users: users.rows.map((row) => ({
-      id: Number(row.id),
-      name: row.name,
-      username: row.username,
-      role: row.role,
-    })),
-    locations: locations.rows.map((row) => ({ id: Number(row.id), name: row.name, type: row.type })),
-    products: products.rows.map((row) => ({
-      id: Number(row.id),
-      name: row.name,
-      unit: row.unit,
-      minStock: Number(row.min_stock),
-      locationId: Number(row.location_id),
-      active: Boolean(row.active),
-    })),
-    productStocks: productStocks.rows.map((row) => ({
-      productId: Number(row.product_id),
-      locationId: Number(row.location_id),
-      quantity: Number(row.quantity),
-    })),
-    transactions: transactions.rows.map((row) => ({
-      id: row.id,
-      type: row.type,
-      userId: Number(row.user_id),
-      sourceLocationId: row.source_location_id == null ? null : Number(row.source_location_id),
-      destLocationId: row.dest_location_id == null ? null : Number(row.dest_location_id),
-      createdAt: row.created_at,
-    })),
-    transactionItems: transactionItems.rows.map((row) => ({
-      id: Number(row.id),
-      transactionId: row.transaction_id,
-      productId: Number(row.product_id),
-      locationId: Number(row.location_id),
-      quantity: Number(row.quantity),
-    })),
-    purchaseRecords: purchaseRecords.rows.map((row) => ({
-      id: row.id,
-      outletLocationId: Number(row.outlet_location_id),
-      userId: Number(row.user_id),
-      date: row.date,
-      note: row.note || "",
-      type: row.type,
-      createdAt: row.created_at,
-    })),
-    purchaseItems: purchaseItems.rows.map((row) => ({
-      id: Number(row.id),
-      purchaseId: row.purchase_id,
-      productId: row.product_id == null ? null : Number(row.product_id),
-      freeName: row.free_name || null,
-      quantity: Number(row.quantity),
-      unit: row.unit,
-      unitPrice: Number(row.unit_price),
-      subtotal: Number(row.subtotal),
-    })),
-  };
-}
-
-async function exec(sql, args = []) {
-  await db.execute({ sql, args });
-}
 
 function assertStateRevision(expectedRevision, currentRevision) {
   if (expectedRevision === null) return;
@@ -668,16 +592,14 @@ function validateStateOperation(currentState, nextState, operation, user) {
   throw stateError("Operasi state tidak dikenal.", "STATE_OPERATION_REQUIRED");
 }
 
-async function writeState(inputState, expectedRevision, operation, user) {
-  // ponytail: revision-safe whole-state writes; split into mutation endpoints if write volume grows.
+async function replaceInventory(inputState) {
+  if (PROTECT_DATA) throw Error("Penggantian data produksi dinonaktifkan.");
+  // Full replacement is reserved for initial seeding and explicit admin resets.
   const state = normalizeState(inputState);
   const transaction = await db.transaction("write");
   try {
-    const currentState = await readState(transaction);
-    const currentRevision = currentState.revision;
-    assertStateRevision(expectedRevision, currentRevision);
-    if (expectedRevision !== null) validateStateOperation(currentState, state, operation, user);
-    const nextRevision = currentRevision + 1;
+    const revision=await transaction.execute("SELECT value FROM app_meta WHERE key='state_revision'");
+    const nextRevision=Number(revision.rows[0].value)+1;
     const statements = [
       { sql: "DELETE FROM transaction_items", args: [] },
       { sql: "DELETE FROM purchase_items", args: [] },
@@ -751,17 +673,97 @@ async function writeState(inputState, expectedRevision, operation, user) {
   }
 }
 
-async function writeTransaction(input, expectedRevision, user) {
+
+function productChanges(current, input, user) {
+  const {operation, product} = input;
+  const importing = operation === "import";
+  const creating = importing || operation === "product-create";
+  if (operation !== "product-create" && user.role !== "ADMIN") throw stateError("Hanya Admin.");
+  const rows = importing ? input.rows : [product];
+  if (!Array.isArray(rows) || !rows.length) throw stateError("Data kosong.");
+  const statements = [];
+  const inactive = new Set(current.products.filter(p=>!p.active).map(p=>p.name.trim().toLowerCase()));
+  const names = new Set(current.products.filter(p=>p.active && (creating || p.id !== product?.id)).map(p=>p.name.trim().toLowerCase()));
+  let last = current.products.reduce((id,p)=>Math.max(id,p.id),0);
+  for (const row of rows) {
+    const id = creating ? ++last : row?.id;
+    const old = !creating && current.products.find(p=>p.id === id);
+    if (!creating && !old?.active) throw stateError("Barang tidak aktif.");
+    if (operation === "product-deactivate") return [{sql:"UPDATE products SET active=0 WHERE id=?",args:[id]}];
+    const {name,unit,minStock,locationId,quantity=0} = row || {};
+    if (typeof name !== "string" || !name.trim() || typeof unit !== "string" || !unit.trim() ||
+        !Number.isSafeInteger(minStock) || minStock < 0 || (user.role !== "ADMIN" && minStock !== 0) ||
+        !Number.isSafeInteger(quantity) || quantity < 0 || (!importing && quantity !== 0) ||
+        !current.locations.some(l=>l.type==="STORAGE" && l.id===locationId)) throw stateError("Data barang tidak valid.");
+    const key = name.trim().toLowerCase();
+    if (inactive.has(key)) throw stateError("Nama sudah dipakai barang nonaktif. Hubungi Admin.");
+    if (names.has(key)) throw stateError("Nama barang sudah ada.");
+    names.add(key);
+    const args = [name.trim(),unit.trim(),minStock,locationId,id];
+    if (creating) {
+      statements.push({sql:"INSERT INTO products(name,unit,min_stock,location_id,id,active) VALUES (?,?,?,?,?,1)",args},
+        {sql:"INSERT INTO product_stocks(product_id,location_id,quantity) VALUES (?,?,?)",args:[id,locationId,quantity]});
+    } else {
+      statements.push({sql:"UPDATE products SET name=?,unit=?,min_stock=?,location_id=? WHERE id=?",args},
+        {sql:"UPDATE product_stocks SET location_id=? WHERE product_id=?",args:[locationId,id]});
+    }
+  }
+  return statements;
+}
+
+function purchaseChanges(current, {record,items}, user) {
+  if (!["ADMIN","AKUNTAN"].includes(user.role) || !record || !Array.isArray(items) || !items.length ||
+      !["PURCHASE","ADJUSTMENT"].includes(record.type) || typeof record.id !== "string" || !record.id.trim() ||
+      current.purchaseRecords.some(r=>r.id===record.id) || !current.locations.some(l=>l.type==="DESTINATION" && l.id===record.outletLocationId) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || !Number.isFinite(Date.parse(record.date)) ||
+      new Date(record.date).toISOString().slice(0,10)!==record.date || typeof (record.note??"")!=="string") throw stateError("Belanja tidak valid.");
+  const statements = [{sql:"INSERT INTO purchase_records(id,outlet_location_id,user_id,date,note,type,created_at) VALUES (?,?,?,?,?,?,?)",
+    args:[record.id,record.outletLocationId,user.id,record.date,record.note||"",record.type,new Date().toISOString()]}];
+  for (const {productId,freeName,quantity,unit,unitPrice} of items) {
+    if (!Number.isFinite(quantity) || !quantity || !Number.isFinite(unitPrice) || !Number.isFinite(quantity*unitPrice) ||
+        (record.type==="PURCHASE" && (quantity<0 || unitPrice<0)) || typeof unit!=="string" || !unit.trim() ||
+        (productId==null ? typeof freeName!=="string" || !freeName.trim() : !current.products.some(p=>p.active && p.id===productId))) throw stateError("Item belanja tidak valid.");
+    statements.push({sql:"INSERT INTO purchase_items(purchase_id,product_id,free_name,quantity,unit,unit_price,subtotal) VALUES (?,?,?,?,?,?,?)",
+      args:[record.id,productId??null,productId==null?freeName.trim():null,quantity,unit,unitPrice,quantity*unitPrice]});
+  }
+  return statements;
+}
+
+async function writeOperation(input, user, version) {
   const transaction = await db.transaction("write");
   try {
-    const current = await readState(transaction);
-    assertStateRevision(expectedRevision, current.revision);
+
+    const actor = await transaction.execute({sql:"SELECT role FROM users WHERE id=? AND active=1 AND session_version=?",args:[user.id,version]});
+    if (actor.rows[0]?.role !== user.role) throw stateError("Sesi dicabut.","SESSION_REVOKED");
+    const {requestId,operation,revision,userId} = input;
+    if (userId !== user.id || typeof requestId !== "string" || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId) || !Number.isInteger(revision)) throw stateError("Periksa akun dan muat ulang halaman.");
+    const current = await inventory.context(transaction,input);
+    const digest = crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
+    const receipt = await transaction.execute({sql:"SELECT digest FROM receipts WHERE actor=? AND token=?",args:[user.id,requestId]});
+    if (receipt.rows.length) {
+      if (receipt.rows[0].digest !== digest) throw stateError("ID permintaan sudah digunakan.");
+      await transaction.rollback();
+      return {revision:current.revision};
+    }
+    assertStateRevision(revision, current.revision);
+    const statements = operation === "transactions" ? stockChangesFor(current,input,user)
+      : operation === "purchase" ? purchaseChanges(current,input,user) : productChanges(current,input,user);
+    statements.push({sql:"INSERT INTO receipts VALUES (?,?,?)",args:[user.id,requestId,digest]},
+      {sql:"UPDATE app_meta SET value=? WHERE key='state_revision'",args:[current.revision+1]});
+    for (let i=0;i<statements.length;i+=100) await transaction.batch(statements.slice(i,i+100));
+    await transaction.commit();
+    return {revision:current.revision+1};
+  } catch (error) { await transaction.rollback().catch(()=>{}); throw error; }
+  finally { transaction.close(); }
+}
+
+function stockChangesFor(current,input,user) {
     const type = String(input?.transaction?.type || "");
     const operation = type.toLowerCase();
     if (!["inbound", "outbound"].includes(operation)) throw stateError("Jenis transaksi tidak valid.");
     const record = input.transaction;
     const items = Array.isArray(input.items) ? input.items : [];
-    if (typeof record.id !== "string" || !record.id.trim() || record.type !== type || !items.length) throw stateError("Transaksi tidak valid.");
+    if (typeof record.id !== "string" || !record.id.trim() || record.type !== operation.toUpperCase() || !items.length) throw stateError("Transaksi tidak valid.");
     if (current.transactions.some((row) => String(row.id) === String(record.id))) throw stateError("Transaksi sudah tersimpan.");
     const locations = new Set();
     const stockChanges = new Map();
@@ -769,15 +771,15 @@ async function writeTransaction(input, expectedRevision, user) {
       const product = current.products.find((row) => row.id === Number(item.productId));
       const locationId = operation === "inbound" ? Number(product?.locationId) : Number(item.locationId);
       const location = current.locations.find((row) => row.id === locationId);
-      const quantity = Number(item.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0 || !product || location?.type !== "STORAGE" || (operation === "outbound" && Number(product.locationId) !== locationId)) throw stateError("Item transaksi tidak valid.");
+      const quantity = item.quantity;
+      if (!Number.isSafeInteger(quantity) || quantity <= 0 || !product?.active || item.locationId !== product.locationId || location?.type !== "STORAGE" || (operation === "outbound" && Number(product.locationId) !== locationId)) throw stateError("Item transaksi tidak valid.");
       locations.add(locationId);
       const key = `${product.id}:${locationId}`;
       const currentStock = current.productStocks.find((row) => row.productId === product.id && row.locationId === locationId);
       if (!currentStock) throw stateError("Baris stok produk tidak ditemukan.");
       const existingChange = stockChanges.get(key);
       const nextQuantity = Number(existingChange?.quantity ?? currentStock?.quantity ?? 0) + (operation === "inbound" ? quantity : -quantity);
-      if (nextQuantity < 0) throw stateError("Stok lokasi tidak cukup.");
+      if (!Number.isSafeInteger(nextQuantity) || nextQuantity < 0) throw stateError("Stok lokasi tidak cukup.");
       stockChanges.set(key, { productId: product.id, locationId, quantity: nextQuantity });
     }
     if (operation === "inbound" && record.destLocationId != null) throw stateError("Tujuan inbound harus kosong.");
@@ -787,20 +789,16 @@ async function writeTransaction(input, expectedRevision, user) {
     const destinationId = record.destLocationId == null ? null : Number(record.destLocationId);
     if (destinationId !== null && !Number.isInteger(destinationId)) throw stateError("Tujuan transaksi tidak valid.");
     if (source !== (locations.size === 1 ? [...locations][0] : null)) throw stateError("Lokasi asal transaksi tidak valid.");
-    const nextItemId = Math.max(0, ...current.transactionItems.map((item) => Number(item.id) || 0)) + 1;
     const statements = [
       { sql: "INSERT INTO transactions (id, type, user_id, source_location_id, dest_location_id, created_at) VALUES (?, ?, ?, ?, ?, ?)", args: [record.id, type, user.id, source, destinationId, new Date().toISOString()] },
-      ...items.map((item, index) => ({ sql: "INSERT INTO transaction_items (id, transaction_id, product_id, location_id, quantity) VALUES (?, ?, ?, ?, ?)", args: [nextItemId + index, record.id, item.productId, operation === "inbound" ? current.products.find((row) => row.id === Number(item.productId)).locationId : item.locationId, item.quantity] })),
+      ...items.map(item => ({ sql: "INSERT INTO transaction_items (transaction_id, product_id, location_id, quantity) VALUES (?, ?, ?, ?)", args: [record.id, item.productId, operation === "inbound" ? current.products.find((row) => row.id === Number(item.productId)).locationId : item.locationId, item.quantity] })),
       ...[...stockChanges.values()].map((stock) => ({ sql: "UPDATE product_stocks SET quantity = ? WHERE product_id = ? AND location_id = ?", args: [stock.quantity, stock.productId, stock.locationId] })),
-      { sql: "UPDATE app_meta SET value = ? WHERE key = 'state_revision'", args: [current.revision + 1] },
     ];
-    for (let index = 0; index < statements.length; index += 100) await transaction.batch(statements.slice(index, index + 100));
-    await transaction.commit();
-    return current.revision + 1;
-  } catch (error) { await transaction.rollback().catch(() => {}); throw error; } finally { transaction.close(); }
+    return statements;
 }
 
 function setSecurityHeaders(response) {
+  response.setHeader("Content-Security-Policy","script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("X-Frame-Options", "DENY");
   response.setHeader("Referrer-Policy", "no-referrer");
@@ -901,7 +899,7 @@ function getExcelValue(row, names) {
 
 async function previewExcelImport(buffer) {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try { await workbook.xlsx.load(buffer); } catch { return null; }
   const firstSheet = workbook.worksheets[0];
   if (!firstSheet) return [];
 
@@ -912,7 +910,7 @@ async function previewExcelImport(buffer) {
     const values = Object.fromEntries(headers.map((header, index) => [header, row.getCell(index + 1).text.trim()]));
     if (Object.values(values).some(Boolean)) rows.push(values);
   });
-  const state = await readState();
+  const state = await inventory.stocks(db,{role:"STAFF"});
   const storageLocations = state.locations.filter((location) => location.type === "STORAGE");
   const seenNames = new Set();
 
@@ -925,16 +923,16 @@ async function previewExcelImport(buffer) {
     const minStock = Number(minStockRaw || 0);
     const quantity = Number(quantityRaw || 0);
     const location = storageLocations.find((item) => item.name.toLowerCase() === locationName.toLowerCase());
-    const duplicate = state.products.some((product) => product.name.toLowerCase() === name.toLowerCase() && product.active !== false);
+    const duplicate = state.products.find(product => product.name.trim().toLowerCase() === name.toLowerCase());
     const duplicateInFile = seenNames.has(name.toLowerCase());
     if (name) seenNames.add(name.toLowerCase());
 
     let error = "";
     if (!name || !unit) error = "Nama/satuan kosong";
-    else if (Number.isNaN(minStock) || minStock < 0) error = "Min stok invalid";
-    else if (Number.isNaN(quantity) || quantity < 0) error = "Stok invalid";
+    else if (!Number.isSafeInteger(minStock) || minStock < 0) error = "Min stok invalid";
+    else if (!Number.isSafeInteger(quantity) || quantity < 0) error = "Stok invalid";
     else if (!location) error = "Lokasi tidak ada";
-    else if (duplicate) error = "Duplikat master";
+    else if (duplicate) error = duplicate.active ? "Duplikat master" : "Nama barang nonaktif";
     else if (duplicateInFile) error = "Duplikat file";
 
     return {
@@ -969,7 +967,7 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const result = await db.execute({
-      sql: "SELECT id, name, username, password, role FROM users WHERE username = ?",
+      sql: "SELECT id, name, username, password, role, session_version FROM users WHERE username = ? AND active = 1",
       args: [username],
     });
     const row = result.rows[0];
@@ -979,7 +977,8 @@ async function handleApi(request, response, pathname) {
       return;
     }
     loginAttempts.delete(rate.key);
-    const token = createSessionToken(Number(row.id));
+    await logEvent(db, row.id, row.id, "login", { username: row.username });
+    const token = createSessionToken(Number(row.id), Date.now(), row.session_version);
     const session = readSessionToken(token);
     setSessionCookie(response, token);
     sendJson(response, 200, {
@@ -1002,6 +1001,19 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (pathname === "/api/users" || pathname.startsWith("/api/users/")) {
+    response.setHeader("Cache-Control", "no-store");
+    try {
+      const result = await handleUsers(db, authentication, request, pathname, readRequestBody, hashPassword);
+      if (result.signedOut) clearSessionCookie(response);
+      sendJson(response, 200, result);
+    } catch (error) {
+      if (!error.status) console.error("User management failed", error.code);
+      sendJson(response, error.status || 500, { error: error.status ? error.message : "Gagal memproses pengguna." });
+    }
+    return;
+  }
+
   if (pathname === "/api/session" && request.method === "GET") {
     sendJson(response, 200, { user: authentication.user, loggedInAt: authentication.session.loggedInAt });
     return;
@@ -1013,60 +1025,62 @@ async function handleApi(request, response, pathname) {
       return;
     }
     const buffer = await readRequestBuffer(request);
-    sendJson(response, 200, { rows: await previewExcelImport(buffer) });
+    const rows = await previewExcelImport(buffer);
+    if (!rows) return sendJson(response,400,{error:"File Excel tidak valid."});
+    sendJson(response, 200, {rows});
     return;
   }
 
-  if (pathname === "/api/state" && request.method === "GET") {
-    sendJson(response, 200, await readState());
-    return;
-  }
-
-  if (pathname === "/api/transactions" && request.method === "POST") {
-    try {
-      const input = JSON.parse(await readRequestBody(request));
-      const revision = await writeTransaction(input, input.revision, authentication.user);
-      sendJson(response, 200, { ok: true, revision });
-    } catch (error) {
-      if (["STATE_CONFLICT", "STATE_FORBIDDEN", "STATE_OPERATION_REQUIRED"].includes(error.code)) sendJson(response, error.code === "STATE_CONFLICT" ? 409 : 403, { error: error.message });
-      else sendJson(response, 500, { error: "TRANSACTION_WRITE_FAILED", message: String(error?.message || error) });
+  if (request.method === "GET") {
+    const {user,session}=authentication;
+    const viewer={userId:user.id,loggedInAt:session.loggedInAt};
+    if (pathname==="/api/stocks" || pathname==="/api/state") return sendJson(response,200,{...await inventory.stocks(db,user),viewer});
+    if (pathname==="/api/dashboard" || pathname==="/api/history") {
+      const params=new URL(request.url,"http://localhost").searchParams;
+      const data=await inventory.history(db,params,pathname==="/api/dashboard");
+      return data ? sendJson(response,200,{...data,viewer}) : sendJson(response,400,{error:"Halaman tidak valid."});
     }
-    return;
+    if (pathname==="/api/purchases") {
+      if (user.role==="STAFF") return sendJson(response,403,{error:"Akses ditolak."});
+      return sendJson(response,200,{...await inventory.purchases(db,user),viewer});
+    }
   }
+
 
   if (pathname === "/api/state" && request.method === "PUT") {
-    const body = await readRequestBody(request);
-    const inputState = JSON.parse(body);
+    return sendJson(response,403,{error:"Muat ulang halaman untuk memakai versi terbaru."});
+  }
+  const routes = new Map([
+    ["/api/products",["product-create","product-update","product-deactivate"]],
+    ["/api/import",["import"]], ["/api/purchases",["purchase"]], ["/api/transactions",["transactions"]]
+  ]);
+  const patch = request.method==="PATCH" && pathname.match(/^\/api\/products\/(\d+)$/);
+  if (patch || (request.method === "POST" && routes.has(pathname))) {
+    const user = authentication.user;
     try {
-      const revision = await writeState(inputState, inputState.revision, inputState.operation, authentication.user);
-      sendJson(response, 200, { ok: true, revision });
+      const input = JSON.parse(await readRequestBody(request));
+      if (patch) {
+        input.operation="product-update";
+        input.product={...input.product,id:Number(patch[1])};
+      } else if (!routes.get(pathname).includes(input?.operation)) throw stateError("Operasi tidak valid.");
+      const result = await writeOperation(input,user,authentication.session.version);
+      sendJson(response,200,result);
     } catch (error) {
-      console.error("PUT /api/state failed:", error);
-      if (error.code === "STATE_CONFLICT") {
-        sendJson(response, 409, {
-          error: error.message,
-          state: await readState(),
-        });
-        return;
-      }
-      if (["STATE_FORBIDDEN", "STATE_OPERATION_REQUIRED"].includes(error.code)) {
-        sendJson(response, 403, { error: error.message });
-        return;
-      }
-      sendJson(response, 500, {
-        error: "STATE_WRITE_FAILED",
-        message: String(error?.message || error),
-      });
+      if (error.code==="SESSION_REVOKED") sendJson(response,401,{error:error.message});
+      else if (error.code==="STATE_CONFLICT") sendJson(response,409,{error:error.message,state:await inventory.stocks(db,user)});
+      else if (error.code==="STATE_FORBIDDEN" || error instanceof SyntaxError) sendJson(response,403,{error:error.message});
+      else { console.error(error); sendJson(response,500,{error:"Penyimpanan belum terkonfirmasi."}); }
     }
     return;
   }
 
   if (pathname === "/api/reset" && request.method === "POST") {
+    if (PROTECT_DATA) return sendJson(response,403,{error:"Reset produksi dinonaktifkan."});
     if (authentication.user.role !== "ADMIN") {
       sendJson(response, 403, { error: "Hanya Admin yang dapat mereset data." });
       return;
     }
-    const revision = await writeState(seedState, null);
+    const revision = await replaceInventory(seedState);
     sendJson(response, 200, { ok: true, revision });
     return;
   }
@@ -1126,6 +1140,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (url.pathname.startsWith("/api/")) {
+      response.setHeader("Cache-Control","no-store");
       await handleApi(request, response, url.pathname);
       return;
     }
@@ -1169,5 +1184,5 @@ if (require.main === module) {
   });
 }
 
-Object.assign(server, { assertStateRevision, createSessionToken, hashPassword, readSessionToken, validateStateOperation, verifyPassword });
+Object.assign(server, { closeDatabase: () => db.close(), assertStateRevision, createSessionToken, hashPassword, readSessionToken, validateStateOperation, verifyPassword });
 module.exports = server;

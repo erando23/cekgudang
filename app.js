@@ -11,6 +11,7 @@ const ROLE_LABELS = {
 };
 
 const ROUTE_ACCESS = {
+  users: ["ADMIN"],
   dashboard: ["ADMIN", "STAFF", "AKUNTAN"],
   inbound: ["ADMIN", "STAFF", "AKUNTAN"],
   outbound: ["ADMIN", "STAFF", "AKUNTAN"],
@@ -20,6 +21,7 @@ const ROUTE_ACCESS = {
 };
 
 const icons = {
+  users: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7m2 3q4 1 4 7"/></svg>',
   dashboard:
     "<svg viewBox='0 0 24 24' aria-hidden='true'><rect x='3' y='3' width='7' height='8' rx='2'></rect><rect x='14' y='3' width='7' height='5' rx='2'></rect><rect x='14' y='12' width='7' height='9' rx='2'></rect><rect x='3' y='15' width='7' height='6' rx='2'></rect></svg>",
   inbound:
@@ -52,26 +54,7 @@ const icons = {
 
 const seedState = {
   revision: 0,
-  users: [
-    {
-      id: 1,
-      name: "Erando23",
-      username: "erando23",
-      role: "ADMIN",
-    },
-    {
-      id: 2,
-      name: "Vivi",
-      username: "vivi",
-      role: "AKUNTAN",
-    },
-    {
-      id: 3,
-      name: "Lusi",
-      username: "lusi",
-      role: "STAFF",
-    },
-  ],
+  users: [],
   locations: [
     { id: 1, name: "Gudang Utama", type: "STORAGE" },
     { id: 2, name: "Freezer A", type: "STORAGE" },
@@ -136,12 +119,13 @@ const seedState = {
   purchaseItems: [],
 };
 
-const appUsers = structuredClone(seedState.users);
+
 
 let state = loadState();
 let session = loadSession();
 let sessionExpiryTimer = null;
-let saveQueue = Promise.resolve(true);
+let saving = false;
+let pendingWrite = null;
 let stateGeneration = 0;
 let route = "dashboard";
 let inboundCart = [];
@@ -157,6 +141,24 @@ let purchaseRecordSearch = "";
 let purchaseSearchDebounce = null;
 let historyTab = "transaction";
 let historyPage = 1;
+let historyRange = "all";
+let historyKind = "";
+const rangeLabels = {all:"Semua", today:"Hari ini", yesterday:"Kemarin", week:"7 hari", month:"Bulan ini"};
+
+function calendarParams(range) {
+  const params = new URLSearchParams();
+  if (range === "all") return params;
+  const start = range in rangeLabels ? new Date() : new Date(range + "T00:00:00");
+  start.setHours(0,0,0,0);
+  const end = new Date(start);
+  if (range !== "yesterday") end.setDate(end.getDate()+1);
+  if (range === "yesterday") start.setDate(start.getDate()-1);
+  if (range === "week") start.setDate(start.getDate()-6);
+  if (range === "month") start.setDate(1);
+  params.set("start", start.toISOString());
+  params.set("end", end.toISOString());
+  return params;
+}
 let masterLowOnly = false;
 let masterSearchQuery = "";
 let masterModalOpen = false;
@@ -181,7 +183,7 @@ function loadState() {
 
 function migrateState(savedState) {
   savedState.revision = Number(savedState.revision || 0);
-  savedState.users = appUsers.map((user) => ({ ...user }));
+  savedState.users ||= [];
   savedState.locations ||= structuredClone(seedState.locations);
   savedState.products ||= [];
   savedState.productStocks ||= [];
@@ -204,14 +206,13 @@ function migrateState(savedState) {
     };
   });
 
-  savedState.productStocks = savedState.products.flatMap((product) => {
-    const quantity = savedState.productStocks
-      .filter((stock) => stock.productId === product.id)
-      .reduce((sum, stock) => sum + Number(stock.quantity), 0);
-    return [
-      { productId: product.id, locationId: product.locationId, quantity },
-    ];
-  });
+  const totals = new Map();
+  for (const stock of savedState.productStocks) {
+    totals.set(stock.productId,(totals.get(stock.productId)||0)+Number(stock.quantity));
+  }
+  savedState.productStocks = savedState.products.map(product=>({
+    productId:product.id,locationId:product.locationId,quantity:totals.get(product.id)||0,
+  }));
   savedState.transactionItems = savedState.transactionItems.map((item) => ({
     ...item,
     locationId: Number(item.locationId || savedState.products.find((product) => product.id === Number(item.productId))?.locationId || 0),
@@ -232,101 +233,161 @@ function migrateState(savedState) {
   return savedState;
 }
 
-async function saveState(operation) {
-  if (API_BASE) {
-    const savingToast = typeof toast === "function" ? toast("Menyimpan transaksi…", 0) : { remove() {} };
-    if ((operation === "inbound" || operation === "outbound") && (state.transactions || []).length) {
-      const transactions = state.transactions || [];
-      const transactionItems = state.transactionItems || [];
-      const record = transactions[transactions.length - 1];
-      const items = transactionItems.filter((item) => item.transactionId === record?.id);
-      const response = await fetch(`${API_BASE}/transactions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: state.revision, transaction: record, items }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      savingToast.remove();
-      if (!response.ok) {
-        toast(`Gagal menyimpan: ${payload.message || payload.error || `HTTP ${response.status}`}`);
-        return false;
-      }
-      state.revision = Number(payload.revision);
-      return true;
-    }
-    const snapshot = structuredClone(state);
-    snapshot.operation = operation;
-    const generation = stateGeneration;
-    const pendingSave = saveQueue
-      .then(async () => {
-        if (generation !== stateGeneration) return false;
-        snapshot.revision = state.revision;
-        const response = await fetch(`${API_BASE}/state`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(snapshot),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (response.status === 401) {
-          stateGeneration += 1;
-          saveSession(null);
-          route = "dashboard";
-          render();
-          toast("Sesi login sudah berakhir.");
-          return false;
-        }
-        if (response.status === 409 && payload.state) {
-          stateGeneration += 1;
-          state = migrateState(payload.state);
-          render();
-          toast("Data berubah oleh pengguna lain. Perubahan Anda tidak disimpan; data terbaru sudah dimuat.");
-          return false;
-        }
-        if (response.status === 403) {
-          toast(payload.error || "Operasi tidak diizinkan.");
-          return false;
-        }
-        if (!response.ok) {
-          throw new Error(payload.message || payload.error || "Backend state update failed");
-        }
-        state.revision = Number(payload.revision);
-        return true;
-      })
-      .catch((error) => {
-        console.error("Save state failed:", error);
-        toast(`Gagal menyimpan: ${error.message}`);
-        return false;
-      })
-      .finally(() => {
-        savingToast.remove();
-      });
-    saveQueue = pendingSave;
-    return pendingSave;
+// Drafts stay in this tab's memory and are restored only after reauthentication.
+let suspendedDraft = null;
+function expireSession() {
+  const user = currentUser();
+  const form = document.querySelector("#product-form, #inbound-add, #outbound-add, #purchase-add");
+  const draft = user && !isHydrating && {
+    userId:user.id, role:user.role, route, inboundCart, outboundCart, purchaseCart, csvImportPreview,
+    masterModalOpen, masterEditingProductId, pendingWrite, formId:form?.id,
+    fields:form ? [...new FormData(form)].filter(([,value])=>typeof value==="string") : []
+  };
+  saveSession(null);
+  suspendedDraft = draft;
+  isHydrating = false;
+  render();
+  toast("Sesi berakhir atau dicabut. Silakan masuk kembali.");
+}
+
+function requestKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+async function getData(path) {
+  const response = await fetch(API_BASE+"/"+path,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+  if (response.status===401) throw Object.assign(Error("Sesi berakhir"),{status:401});
+  if (!response.ok) throw Error("Data belum dapat dimuat");
+  const data=await response.json();
+  if (!data.viewer?.userId) throw Error("Respons tidak lengkap");
+  return data;
+}
+
+async function snapshotFor(view, owner, retry=true) {
+  const [stocks,dashboard,extra]=await Promise.all([
+    getData("stocks"),getData("dashboard?"+calendarParams("today")),
+    view==="history"?getData("history?page=1"):view==="purchase" && owner?getData("purchases"):null
+  ]);
+  const expected=owner || stocks.viewer.userId;
+  if ([stocks,dashboard,extra].some(data=>data && data.viewer.userId!==expected)) {
+    throw Object.assign(Error("Akun berubah"),{status:401});
   }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  return true;
+  if (!Number.isInteger(stocks.revision)) throw Error("Revisi tidak valid");
+  if (dashboard.revision!==stocks.revision || (extra && extra.revision!==stocks.revision)) {
+    if (retry) return snapshotFor(view,owner,false);
+    throw Error("Data sedang berubah.");
+  }
+  return {...dashboard,...extra,...stocks,
+    transactions:extra?.transactions||dashboard.transactions,
+    transactionItems:extra?.transactionItems||dashboard.transactionItems,
+    purchaseRecords:extra?.purchaseRecords||[],purchaseItems:extra?.purchaseItems||[],
+    dashboard};
+}
+
+async function saveState(operation, data) {
+  if (saving || !session) return false;
+  const patch = operation==="product-update";
+  const endpoint = patch ? "products/"+data.product.id : operation.startsWith("product-") ? "products" : operation === "purchase" ? "purchases" : operation;
+  viewRequest++;
+  const generation = stateGeneration;
+  const body = {operation, ...data, userId:session.userId, revision:state.revision};
+  // Reuse the exact submitted command until the server confirms its outcome.
+  const signature = JSON.stringify([operation, operation==="transactions" ? [data.transaction.type,data.transaction.destLocationId,data.items] :
+    operation==="purchase" ? purchaseCart : data]);
+  if (pendingWrite && pendingWrite.signature !== signature) {
+    toast("Status sebelumnya belum pasti. Periksa data dengan memuat ulang sebelum mengubah input.");
+    return false;
+  }
+  pendingWrite ||= {signature, json:JSON.stringify({...body,requestId:requestKey()})};
+  saving = true;
+  app.inert = true;
+  const message = toast("Menyimpan…",0);
+  try {
+    for (let attempt=0;attempt<2;attempt++) {
+      try {
+        const response = await fetch(API_BASE+"/"+endpoint,{
+          method:patch?"PATCH":"POST", headers:{"Content-Type":"application/json"}, body:pendingWrite.json,
+          signal:AbortSignal.timeout(15000)
+        });
+        if (generation !== stateGeneration) return false;
+        if (response.status===401) { expireSession(); return false; }
+        const payload = await response.json();
+        if (generation !== stateGeneration) return false;
+        if (response.status===409 && payload.state) {
+          state = migrateState({...state,...payload.state,purchaseItems:state.purchaseItems,purchaseRecords:state.purchaseRecords});
+          pendingWrite = null;
+          if (!masterModalOpen) render();
+          toast("Data berubah. Periksa kembali input sebelum menyimpan ulang.",6000);
+          return false;
+        }
+        if (response.status>=400 && response.status<500) {
+          pendingWrite = null;
+          toast(payload.error || "Permintaan ditolak.");
+          return false;
+        }
+        if (!response.ok || !Number.isInteger(payload.revision)) throw Error();
+        const view=operation==="transactions"?"history":operation==="purchase"?"purchase":"dashboard";
+        const snapshot=await snapshotFor(view,session.userId);
+        if (generation!==stateGeneration) return false;
+        if (snapshot.revision<payload.revision) throw Error();
+        state=migrateState(snapshot);
+        pendingWrite = null;
+        return true;
+      } catch (error) {
+        if (generation !== stateGeneration) return false;
+        if (error.status===401) { expireSession(); return false; }
+        if (attempt) toast("Status belum pasti. Coba simpan kembali tanpa mengubah input.",0);
+      }
+    }
+    return false;
+  } finally {
+    message.remove();
+    saving = false;
+    app.inert = false;
+  }
 }
 
 async function hydrateStateFromBackend() {
   if (!API_BASE) return;
-  const hadSession = Boolean(session);
+  const generation = ++stateGeneration;
+  isHydrating = true;
+  app.textContent = "Memuat data…";
   try {
-    const sessionResponse = await fetch(`${API_BASE}/session`);
-    if (!sessionResponse.ok) throw new Error("Session request failed");
-    const sessionPayload = await sessionResponse.json();
-    saveSession({ userId: sessionPayload.user.id, loggedInAt: sessionPayload.loggedInAt });
-    const response = await fetch(`${API_BASE}/state`);
-    if (!response.ok) throw new Error("Backend state request failed");
-    state = migrateState(await response.json());
+    const {viewer,...snapshot} = await snapshotFor(suspendedDraft?.route);
+    if (suspendedDraft?.route==="purchase" && suspendedDraft.userId===viewer.userId &&
+        snapshot.users.some(u=>u.id===viewer.userId && u.role===suspendedDraft.role)) {
+      const purchases=await getData("purchases");
+      if (purchases.viewer.userId!==viewer.userId) throw Error("Akun berubah");
+      snapshot.purchaseRecords=purchases.purchaseRecords;
+      snapshot.purchaseItems=purchases.purchaseItems;
+    }
+    if (generation !== stateGeneration) return;
+    if (!viewer || !Number.isInteger(snapshot.revision)) throw Error();
+    if (session && session.userId!==viewer.userId) saveSession(null);
+    state = migrateState(snapshot);
+    saveSession(viewer);
     isHydrating = false;
-    render();
+    const draft = suspendedDraft;
+    suspendedDraft = null;
+    if (draft && draft.userId === viewer.userId && draft.role === userRole()) {
+      ({route,inboundCart,outboundCart,purchaseCart,csvImportPreview,masterModalOpen,masterEditingProductId,pendingWrite}=draft);
+      render();
+      const form = document.getElementById(draft.formId);
+      for (const [name,value] of draft.fields) {
+        const field = form?.elements.namedItem(name);
+        if (field && field.type !== "file") field.value = value;
+      }
+      toast("Input dipulihkan. Periksa data sebelum menyimpan.",5000);
+    } else render();
   } catch (error) {
-    saveSession(null);
-    isHydrating = false;
-    if (error.message === "Session request failed") {
-      if (hadSession) toast("Sesi login tidak valid atau sudah berakhir.");
-    } else toast("Backend tidak dapat dimuat. Silakan login ulang.");
-    render();
+    if (generation !== stateGeneration) return;
+    if (error.status===401) {
+      if (session) expireSession();
+      else { isHydrating=false; render(); }
+      return;
+    }
+    app.innerHTML = '<main class="login-page"><section class="login-panel"><p>Data belum dapat dimuat. Periksa koneksi.</p><button class="btn" id="retry-load">Coba lagi</button></section></main>';
+    document.getElementById("retry-load").onclick = hydrateStateFromBackend;
   }
 }
 
@@ -353,15 +414,25 @@ function scheduleSessionExpiry() {
   const loggedInAt = Date.parse(session.loggedInAt);
   const remaining = SESSION_MAX_AGE_MS - (Date.now() - loggedInAt);
   sessionExpiryTimer = setTimeout(() => {
-    if (!session) return;
-    saveSession(null);
-    route = "dashboard";
-    render();
-    toast("Sesi login berakhir setelah 6 jam.");
+    if (session) expireSession();
   }, Math.max(remaining, 0));
 }
 
 function saveSession(nextSession) {
+  if (!nextSession) {
+    suspendedDraft = null;
+    stateGeneration++;
+    pendingWrite = null;
+    inboundCart = []; outboundCart = []; purchaseCart = [];
+    csvImportPreview = productDetailId = masterEditingProductId = null;
+    masterModalOpen = masterLowOnly = false;
+    historyTab="transaction"; historyPage=1; historyRange="all"; historyKind=""; purchaseMode="input";
+    masterSearchQuery = purchaseRecordSearch = itemHistoryProductId = "";
+    clearTimeout(purchaseSearchDebounce);
+    route = "dashboard";
+    state = loadState();
+    document.querySelector(".toast")?.remove();
+  }
   session = nextSession;
   if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   else localStorage.removeItem(SESSION_KEY);
@@ -369,6 +440,13 @@ function saveSession(nextSession) {
 }
 
 scheduleSessionExpiry();
+
+// A logout or account change in another tab invalidates this tab's private view.
+window.addEventListener("storage", event => {
+  if (!API_BASE || event.key !== SESSION_KEY) return;
+  const next = loadSession();
+  if (next?.userId !== session?.userId || !next) location.reload();
+});
 
 function currentUser() {
   return session
@@ -429,12 +507,6 @@ function groupTransactionItemsByLocation(items) {
   }, new Map());
 }
 
-function paginateRows(rows, page, pageSize) {
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
-  const currentPage = Math.min(Math.max(1, Number(page) || 1), pageCount);
-  const start = (currentPage - 1) * pageSize;
-  return { page: currentPage, pageCount, rows: rows.slice(start, start + pageSize) };
-}
 
 function locationById(id) {
   return state.locations.find((location) => location.id === Number(id));
@@ -455,22 +527,6 @@ function totalStock(productId) {
     .reduce((sum, stock) => sum + Number(stock.quantity), 0);
 }
 
-function setStock(productId, locationId, quantity) {
-  const row = state.productStocks.find(
-    (stock) =>
-      stock.productId === Number(productId) &&
-      stock.locationId === Number(locationId),
-  );
-  if (row) {
-    row.quantity = quantity;
-    return;
-  }
-  state.productStocks.push({
-    productId: Number(productId),
-    locationId: Number(locationId),
-    quantity,
-  });
-}
 
 function productLocation(productId) {
   const product = productById(productId);
@@ -594,6 +650,7 @@ function formatNumber(value) {
 }
 
 function lastPurchaseInfo(productId) {
+  if (state.prices) return state.prices[productId] || null;
   return state.purchaseItems
     .filter((item) => Number(item.productId) === Number(productId) && Number(item.unitPrice) > 0)
     .map((item) => ({ item, record: purchaseRecordById(item.purchaseId) }))
@@ -605,24 +662,16 @@ function lastPurchaseInfo(productId) {
     })[0] || null;
 }
 
-function nextId(collection) {
-  return collection.length
-    ? Math.max(...collection.map((item) => Number(item.id) || 0)) + 1
-    : 1;
-}
 
 function trxId() {
   const date = new Date();
   const ymd = date.toISOString().slice(0, 10).replaceAll("-", "");
-  const count =
-    state.transactions.filter((trx) => trx.id.includes(ymd)).length + 1;
-  return `TRX-${ymd}-${String(count).padStart(3, "0")}`;
+  return `TRX-${ymd}-${requestKey().slice(0,12)}`;
 }
 
 function purchaseId() {
   const ymd = todayInputValue().replaceAll("-", "");
-  const count = state.purchaseRecords.filter((record) => record.id.includes(ymd)).length + 1;
-  return `BLJ-${ymd}-${String(count).padStart(3, "0")}`;
+  return `BLJ-${ymd}-${requestKey().slice(0,12)}`;
 }
 
 function formatDate(value) {
@@ -648,7 +697,7 @@ function optionHtml(items, selectedId = "") {
   return items
     .map(
       (item) =>
-        `<option value="${item.id}" ${Number(selectedId) === item.id ? "selected" : ""}>${item.name}</option>`,
+        `<option value="${item.id}" ${Number(selectedId) === item.id ? "selected" : ""}>${escapeAttribute(item.name)}</option>`,
     )
     .join("");
 }
@@ -852,8 +901,10 @@ async function importPurchaseCsv(event, formElement) {
   if (file.size > 2 * 1024 * 1024) return toast("Ukuran CSV maksimal 2 MB.");
   const header = purchaseCartHeaderFromForm(formElement);
   if (!canUsePurchaseCartHeader(header)) return;
+  const generation = stateGeneration;
   try {
     const rows = parsePurchaseCsv(await file.text());
+    if (generation !== stateGeneration || saving) return;
     const items = rows.map((row) => purchaseCartItemFromInput(header, row)).filter(Boolean);
     if (!items.length) return toast("Tidak ada item CSV yang valid.");
     purchaseCart.push(...items);
@@ -869,6 +920,8 @@ function toast(message, duration = 2600) {
   if (old) old.remove();
   const node = document.createElement("div");
   node.className = "toast";
+  node.setAttribute("role","status");
+  node.dataset.tone = /tersimpan|berhasil|dinonaktifkan/i.test(message) ? "success" : duration ? "warning" : "loading";
   node.textContent = message;
   document.body.appendChild(node);
   if (duration > 0) setTimeout(() => node.remove(), duration);
@@ -876,14 +929,66 @@ function toast(message, duration = 2600) {
 }
 
 function escapeAttribute(value) {
-  return String(value || "")
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 }
 
+let viewRequest=0;
+async function readView(path,apply) {
+  const request=++viewRequest;
+  const generation=stateGeneration;
+  const message=toast("Memuat…",0);
+  try {
+    const data=await getData(path);
+    if (generation!==stateGeneration || request!==viewRequest || saving) return;
+    if (data.viewer.userId!==session.userId) return expireSession();
+    apply(data);
+    render();
+  } catch(error) {
+    if (generation!==stateGeneration || request!==viewRequest) return;
+    if (error.status===401) expireSession();
+    else toast("Data belum dapat dimuat. Coba lagi.");
+  } finally { message.remove(); }
+}
+
+function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=historyRange,kind=historyKind) {
+  const params = calendarParams(range);
+  params.set("page",page);
+  if (tab==="item" && id) params.set("productId",id);
+  if (kind) params.set("kind",kind);
+  return readView("history?"+params,data=>{
+    historyRange=range;
+    historyKind=kind;
+    route="history";
+    productDetailId=null;
+    historyTab=tab;
+    itemHistoryProductId=id;
+    historyPage=data.page;
+    state.pageCount=data.pageCount;
+    state.transactions=data.transactions;
+    state.transactionItems=data.transactionItems;
+  });
+}
+
 function setRoute(nextRoute) {
+  viewRequest++;
+  if (nextRoute==="history") return showHistory();
+  if (nextRoute==="purchase" && canAccessRoute("purchase")) {
+    return readView("purchases",data=>{
+      route="purchase";
+      productDetailId=null;
+      state.purchaseRecords=data.purchaseRecords;
+      state.purchaseItems=data.purchaseItems;
+    });
+  }
+  if (nextRoute==="dashboard" && state.dashboard) {
+    state.transactions=state.dashboard.transactions;
+    state.transactionItems=state.dashboard.transactionItems;
+  }
   const normalizedRoute = nextRoute === "warehouse" ? "dashboard" : nextRoute;
   route = canAccessRoute(normalizedRoute) ? normalizedRoute : "dashboard";
   productDetailId = null;
@@ -892,12 +997,13 @@ function setRoute(nextRoute) {
 
 function navItems() {
   return [
-    { key: "dashboard", label: "Dashboard" },
+    { key: "dashboard", label: "Beranda" },
     { key: "inbound", label: "Masuk" },
     { key: "outbound", label: "Keluar" },
     { key: "purchase", label: "Belanja" },
     { key: "history", label: "Riwayat" },
-    { key: "master", label: "Master" },
+    { key: "master", label: "Stok" },
+    { key: "users", label: "Pengguna" },
   ].filter((item) => canAccessRoute(item.key));
 }
 
@@ -909,18 +1015,177 @@ function setTheme(nextTheme) {
 
 function pageMeta() {
   const meta = {
-    dashboard: ["Dashboard", "Ringkasan stok, transaksi, dan prioritas restock."],
+    dashboard: ["Dashboard", "Stok dan aktivitas gudang"],
     inbound: ["Barang Masuk", "Catat restock gudang dengan cepat dan rapi."],
     outbound: ["Barang Keluar", "Distribusi stok ke dapur dan cabang."],
     purchase: ["Belanja", "Catat pengeluaran harian per outlet dan harga beli terakhir."],
     history: ["Riwayat", "Audit transaksi dan pergerakan barang."],
+    users: ["Manajemen Pengguna", "Kelola akun, hak akses, dan sesi login."],
     master: ["Inventory", "Master barang, stok, dan pengaturan minimum."],
   };
   return meta[route] || meta.dashboard;
 }
 
+function stockProgress(product, qty) {
+  const min = Number(product.minStock);
+  if (!min) return "";
+  return `<progress class="stock-progress" aria-label="Stok terhadap minimum"
+    data-low="${qty<=min}" max="${min}" value="${Math.min(qty,min)}"></progress>`;
+}
+
+function stockBell() {
+  const count = activeProducts().filter(p=>totalStock(p.id)<=p.minStock).length;
+  return `<button class="icon-btn stock-bell" data-sheet="alerts" aria-label="${count} barang perlu diisi ulang">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+    ${count ? `<b>${count}</b>` : ""}
+  </button>`;
+}
+
+function mobileNavigation() {
+  const link = (key,label,icon=key,sheet=false)=>`
+    <button data-${sheet?"sheet":"route"}="${key}" class="${route===key ||
+      (key==="record" && ["inbound","outbound","purchase"].includes(route)) ||
+      (key==="menu" && route==="users") ? "active" : ""}">
+      ${icons[icon]}<span>${label}</span>
+    </button>`;
+  return `<nav class="bottom-nav" aria-label="Navigasi utama">
+    ${link("dashboard","Beranda")}${link("master","Stok","warehouse")}
+    ${link("record","Catat","plus",true)}${link("history","Riwayat")}
+    ${link("menu","Menu","master",true)}
+  </nav>
+  <dialog class="task-sheet" aria-labelledby="sheet-label">
+    <header><h2 id="sheet-label"></h2><button class="icon-btn" aria-label="Tutup">×</button></header>
+    <div class="sheet-list"></div>
+  </dialog>`;
+}
+
+function bindMobileNavigation() {
+  const dialog=document.querySelector(".task-sheet");
+  const list=dialog.querySelector(".sheet-list");
+  dialog.querySelector("button").onclick=()=>dialog.close();
+  dialog.onclick=e=>{ if (e.target===dialog) dialog.close(); };
+  document.querySelectorAll("[data-sheet]").forEach(button=>button.onclick=()=>{
+    const mode=button.dataset.sheet;
+    dialog.querySelector("h2").textContent={record:"Catat transaksi",menu:"Menu",alerts:"Pengingat stok"}[mode];
+    if (mode==="alerts") {
+      const low=activeProducts().filter(p=>totalStock(p.id)<=p.minStock);
+      const empty=low.filter(p=>totalStock(p.id)===0).length;
+      list.innerHTML=low.length ? `<p>${empty} habis · ${low.length-empty} menipis</p>
+        <button class="btn" data-low>Lihat daftar stok</button>` : "<p>Semua stok aman.</p>";
+    } else {
+      const labels={inbound:"Barang masuk",outbound:"Barang keluar",purchase:"Belanja"};
+      list.innerHTML=navItems().filter(item=>mode==="menu" || labels[item.key])
+        .map(item=>`<button data-go="${item.key}">${icons[item.key]}${labels[item.key]||item.label}</button>`).join("");
+    }
+    dialog.showModal();
+  });
+  list.onclick=async e=>{
+    const button=e.target.closest("button");
+    if (!button) return;
+    dialog.close();
+    if (button.hasAttribute("data-low")) {
+      masterSearchQuery="";
+      masterLowOnly=true;
+    }
+    await setRoute(button.dataset.go || "master");
+    window.scrollTo(0,0);
+  };
+}
+
+function bindStockLookup() {
+  const form=document.querySelector("#stock-lookup");
+  if (!form) return;
+  const input=form.elements.query;
+  const list=form.querySelector(".suggestions");
+  const items=activeProducts().map(p=>({p,location:productLocation(p.id)?.name||""}));
+  input.oninput=input.onfocus=()=>{
+    const query=input.value.trim().toLowerCase();
+    list.hidden=!query;
+    if (!query) return;
+    const matches=items.filter(({p,location})=>(p.name+" "+location).toLowerCase().includes(query)).slice(0,6);
+    list.innerHTML=matches.map(({p,location})=>`<button type="button" class="daily-row" data-id="${p.id}">
+      <span>${escapeAttribute(p.name)}<small>${escapeAttribute(location)}</small></span>
+      <b>${totalStock(p.id)} ${escapeAttribute(p.unit)}</b></button>`).join("") || "<p>Barang tidak ditemukan.</p>";
+  };
+  form.onkeydown=e=>{
+    if (e.key==="Escape") list.hidden=true;
+    if (!list.hidden && ["ArrowDown","ArrowUp"].includes(e.key)) {
+      e.preventDefault();
+      const options=[input,...list.querySelectorAll("button")];
+      options[(options.indexOf(e.target)+(e.key==="ArrowDown"?1:-1)+options.length)%options.length].focus();
+    }
+  };
+  form.onfocusout=e=>{ if (!form.contains(e.relatedTarget)) list.hidden=true; };
+  list.onmousedown=e=>e.preventDefault();
+  list.onclick=e=>{
+    const button=e.target.closest("[data-id]");
+    if (button) openProductDetail(Number(button.dataset.id));
+  };
+}
+
+function openProductDetail(id) {
+  return readView("history?productId="+id,data=>{
+    productDetailId=id;
+    state.detailHistory=data;
+  });
+}
+
+function confirmAction(message,label="Simpan") {
+  return new Promise(resolve=>{
+    const dialog=document.createElement("dialog");
+    dialog.className="confirm-box";
+    dialog.setAttribute("aria-labelledby","confirm-title");
+    dialog.innerHTML=`<form method="dialog">
+      <h2 id="confirm-title">Konfirmasi</h2><p>${escapeAttribute(message)}</p>
+      <div><button class="btn secondary" value="cancel" autofocus>Batal</button>
+      <button class="btn" value="ok">${label}</button></div>
+    </form>`;
+    dialog.onclose=()=>{
+      dialog.remove();
+      resolve(dialog.returnValue==="ok");
+    };
+    app.append(dialog);
+    dialog.showModal();
+  });
+}
+
+function bindQuantityAndSave() {
+  const input=document.querySelector('input[name="quantity"]');
+  if (input) {
+    const control=document.createElement("div");
+    control.className="quantity-control";
+    input.before(control);
+    control.innerHTML='<button type="button" aria-label="Kurangi jumlah">−</button><button type="button" aria-label="Tambah jumlah">+</button>';
+    control.lastElementChild.before(input);
+    input.setAttribute("aria-label","Jumlah");
+    input.inputMode="numeric";
+    control.firstElementChild.onclick=()=>input.stepDown();
+    control.lastElementChild.onclick=()=>input.stepUp();
+  }
+  const save=document.querySelector('[data-action^="submit-"]');
+  if (!save) return;
+  const cart={inbound:inboundCart,outbound:outboundCart,purchase:purchaseCart}[route];
+  if (!cart) return;
+  const bar=save.parentElement;
+  bar.classList.add("save-bar");
+  save.disabled=!cart.length;
+  if (cart.length) {
+    save.textContent+=" ("+cart.length+")";
+    document.querySelector("main").append(bar);
+    bar.classList.add("pinned");
+  }
+}
+
+
 function renderTopbar(user) {
-  const [title, subtitle] = pageMeta();
+  let [title, subtitle] = pageMeta();
+  if (route==="dashboard") {
+    const now = new Date();
+    const hour = now.getHours();
+    const greeting = hour<11 ? "pagi" : hour<15 ? "siang" : hour<18 ? "sore" : "malam";
+    title = "Selamat "+greeting+", "+escapeAttribute(user.name.trim().split(/\s+/)[0]);
+    subtitle = now.toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  }
   return `
     <header class="topbar">
       <div class="topbar-title">
@@ -929,12 +1194,13 @@ function renderTopbar(user) {
         <p>${subtitle}</p>
       </div>
       <div class="topbar-actions">
+        ${route==="dashboard" && !isHydrating ? stockBell() : ""}
         <label class="global-search">
           <span>${icons.search}</span>
-          <input aria-label="Cari" placeholder="Cari barang, lokasi, transaksi..." value="${route === "master" ? escapeAttribute(masterSearchQuery) : ""}" />
+          <input aria-label="Cari" placeholder="Nama barang atau lokasi" value="${route === "master" ? escapeAttribute(masterSearchQuery) : ""}" />
         </label>
         <button class="icon-btn" data-action="toggle-theme" title="Toggle dark mode" aria-label="Toggle dark mode">${theme === "dark" ? icons.sun : icons.moon}</button>
-        <div class="avatar-chip"><span>${user.name.slice(0, 1)}</span><div><strong>${user.name}</strong><small>${roleLabel(user.role)}</small></div></div>
+        <div class="avatar-chip"><span>${escapeAttribute(user.name.slice(0, 1))}</span><div><strong>${escapeAttribute(user.name)}</strong><small>${roleLabel(user.role)}</small></div></div>
       </div>
     </header>
   `;
@@ -952,8 +1218,10 @@ function render() {
   app.innerHTML = `
     <div class="mobile-bar">
       <strong>Cek Gudang</strong>
+      <button class="btn small secondary" data-action="logout">Keluar akun</button>
       <button class="icon-btn" data-action="toggle-theme" title="Toggle dark mode" aria-label="Toggle dark mode">${theme === "dark" ? icons.sun : icons.moon}</button>
     </div>
+    ${mobileNavigation()}
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
@@ -967,7 +1235,7 @@ function render() {
           ${navItems()
             .map(
               (item) => `
-                <button class="${route === item.key ? "active" : ""}" data-route="${item.key}">
+                <button class="${route === item.key ? "active" : ""}" data-route="${item.key}" aria-label="${item.label}" title="${item.label}">
                   <span class="nav-icon">${icons[item.key]}</span>
                   <span>${item.label}</span>
                 </button>
@@ -977,27 +1245,42 @@ function render() {
         </nav>
         <div class="sidebar-footer">
           <div class="user-chip">
-            <strong>${user.name}</strong>
+            <strong>${escapeAttribute(user.name)}</strong>
             <span>${roleLabel(user.role)}</span>
           </div>
-          <button class="btn secondary" data-action="logout">Logout</button>
+          <button class="btn secondary" data-action="logout">Keluar akun</button>
         </div>
       </aside>
-      <main class="content">${renderTopbar(user)}${isHydrating ? renderSkeletonPage() : renderPage()}</main>
+      <main class="content" data-page="${route}">${renderTopbar(user)}${isHydrating ? renderSkeletonPage() : renderPage()}</main>
     </div>
   `;
 
+  bindMobileNavigation();
   document.querySelectorAll("[data-route]").forEach((button) => {
-    button.addEventListener("click", () => setRoute(button.dataset.route));
+    button.addEventListener("click", async () => {
+      button.closest("dialog")?.close();
+      const product=button.closest(".detail-modal") && productById(productDetailId);
+      await setRoute(button.dataset.route);
+      if (product && ["inbound","outbound"].includes(route)) {
+        const form=document.getElementById(route+"-add");
+        if (form.sourceId) {
+          form.sourceId.value=product.locationId;
+          form.sourceId.dispatchEvent(new Event("change"));
+        }
+        form.productSearch.value=productSearchLabel(product);
+        form.productSearch.dispatchEvent(new Event("input"));
+      }
+      window.scrollTo(0,0);
+    });
   });
   document
-    .querySelector('[data-action="logout"]')
-    .addEventListener("click", async () => {
-      if (API_BASE) await fetch(`${API_BASE}/logout`, { method: "POST" }).catch(() => {});
+    .querySelectorAll('[data-action="logout"]')
+    .forEach(button => button.addEventListener("click", async () => {
+      if (API_BASE && !(await fetch(API_BASE+"/logout",{method:"POST"}).catch(()=>null))?.ok) return toast("Logout gagal. Periksa koneksi dan ulangi.");
       saveSession(null);
       route = "dashboard";
       render();
-    });
+    }));
   document.querySelectorAll('[data-action="toggle-theme"]').forEach((button) => {
     button.addEventListener("click", () => {
       setTheme(theme === "dark" ? "light" : "dark");
@@ -1009,8 +1292,8 @@ function render() {
     globalSearch.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       masterSearchQuery = event.currentTarget.value.trim();
-      route = "master";
-      render();
+      masterLowOnly = false;
+      setRoute("master");
     });
   }
   bindPageEvents();
@@ -1069,8 +1352,6 @@ async function login(username, password) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Login gagal.");
     saveSession({ userId: payload.user.id, loggedInAt: payload.loggedInAt });
-    isHydrating = true;
-    render();
     await hydrateStateFromBackend();
   } catch (error) {
     toast(error.message || "Login gagal.");
@@ -1083,6 +1364,7 @@ function renderPage() {
   if (route === "outbound") return renderOutbound();
   if (route === "purchase") return renderPurchase();
   if (route === "history") return renderHistory();
+  if (route === "users") return '<section class="panel accounts" id="accounts">Memuat pengguna...</section>';
   if (route === "master") return renderMaster();
   return renderDashboard();
 }
@@ -1121,75 +1403,99 @@ function lowProductsForLocation(locationId) {
   );
 }
 
+// shadcn/ui Card, Button and Badge adapted to the app's HTML renderer.
+// Children are rendered markup. Escape dynamic text at the call site.
+function dashboardCard(title, action, content) {
+  return `<section data-slot="card">
+    <header data-slot="card-header"><h2 data-slot="card-title">${title}</h2>
+      <div data-slot="card-action">${action}</div></header>
+    <div data-slot="card-content">${content}</div>
+  </section>`;
+}
+
+function dashboardButton(key, label, variant = "outline") {
+  if (!canAccessRoute(key)) return "";
+  return `<button data-slot="button" data-variant="${variant}" data-route="${key}">
+    ${variant === "link" ? "" : icons[key]}${label}</button>`;
+}
+
 function renderDashboard() {
   const products = activeProducts();
-  const lowStock = products.filter(
-    (product) => totalStock(product.id) <= Number(product.minStock),
-  );
-  const inboundCount = state.transactions.filter(
-    (trx) => trx.type === "INBOUND",
-  ).length;
-  const outboundCount = state.transactions.filter(
-    (trx) => trx.type === "OUTBOUND",
-  ).length;
-  const stockUnits = state.productStocks.reduce((sum, stock) => sum + Number(stock.quantity), 0);
-  const warehouseCount = storageLocations().length;
+  const low = products.filter(p => totalStock(p.id) <= Number(p.minStock))
+    .sort((a,b) => totalStock(a.id) - totalStock(b.id));
+  const recent = state.transactions.slice(-5).reverse();
+  const metric = (label, count, filter, icon) => `
+    <button class="stock-metric" ${filter==="all"||filter==="low" ? `data-stock-filter="${filter}"` : `data-today="${filter}"`}>
+      <span>${icons[icon]}${label}</span><strong>${count}</strong>
+    </button>`;
   return `
-    <section class="dashboard-hero motion-fade">
-      <div>
-        <span class="eyebrow">Inventory command center</span>
-        <h2>Operasional stok cafe yang tenang, cepat, dan akurat.</h2>
-        <p>Ringkasan kondisi stok terbaru di semua lokasi penyimpanan dengan kontrol transaksi cepat.</p>
-        <div class="actions hero-actions">
-          <button class="btn" data-action="share-stock">Share Stok WA</button>
-          <button class="btn ghost" data-route="master">Lihat Inventory</button>
-        </div>
+    <div class="daily">
+      <form id="stock-lookup" role="search">
+        ${icons.search}
+        <input data-slot="input" type="search" aria-label="Cari stok" name="query"
+          placeholder="Nama barang atau lokasi" autocomplete="off">
+        <button data-slot="button" data-variant="default">Cari stok</button>
+        <div class="suggestions" hidden></div>
+      </form>
+      <div class="stock-overview">
+        ${metric("Barang aktif", products.length, "all", "warehouse")}
+        ${metric("Stok menipis", low.length, "low", "master")}
+        ${metric("Masuk hari ini", state.dashboard?.todayInbound ?? 0, "INBOUND", "inbound")}
+        ${metric("Keluar hari ini", state.dashboard?.todayOutbound ?? 0, "OUTBOUND", "outbound")}
       </div>
-      <div class="dashboard-illustration" aria-hidden="true">
-        <div class="orbital-card card-a"><span>Freezer A</span><strong>${stockFor(4, 2) + stockFor(5, 2)}</strong></div>
-        <div class="orbital-card card-b"><span>Low Stock</span><strong>${lowStock.length}</strong></div>
-        <div class="mock-window">
-          <div class="mock-dots"><i></i><i></i><i></i></div>
-          <div class="mock-line long"></div>
-          <div class="mock-line"></div>
-          <div class="mock-bars"><i></i><i></i><i></i></div>
-        </div>
+      <div class="quick-head"><h2>Akses cepat</h2>
+        <button data-slot="button" data-variant="link" data-action="share-stock">Bagikan stok via WA ↗</button>
       </div>
-    </section>
-    <section class="grid cols-4 analytics-grid">
-      <div class="stat"><span>Total SKU</span><strong>${products.length}</strong><small>Barang aktif</small></div>
-      <div class="stat"><span>Total Unit</span><strong>${stockUnits}</strong><small>Di seluruh gudang</small></div>
-      <div class="stat accent"><span>Low Stock</span><strong>${lowStock.length}</strong><small>Butuh perhatian</small></div>
-      <div class="stat"><span>Gudang</span><strong>${warehouseCount}</strong><small>Lokasi penyimpanan</small></div>
-    </section>
-    <section class="grid cols-2" style="margin-top: 14px;">
-      <div class="panel">
-        <h2 class="section-title">Perlu Restock</h2>
-        <div class="low-list">
-          ${lowStock.length ? lowStock.map(renderLowStockRow).join("") : emptyState("Stok aman", "Tidak ada barang low stock saat ini.")}
-        </div>
+      <div class="quick-links">
+        ${dashboardButton("inbound","Barang masuk","default")}
+        ${dashboardButton("outbound","Barang keluar")}
+        ${dashboardButton("purchase","Belanja")}
+        <button data-slot="button" data-variant="outline" data-stock-filter="all">${icons.warehouse}Cek stok</button>
       </div>
-      <div class="panel">
-        <h2 class="section-title">Transaksi Terbaru</h2>
-        <div class="transaction-list">
-          ${state.transactions.slice(-5).reverse().map(renderTransactionCard).join("") || emptyState("Belum ada transaksi", "Transaksi masuk dan keluar akan muncul di sini.")}
-        </div>
+      <div class="daily-lists">
+        ${dashboardCard("Perlu diisi ulang",
+          '<button data-slot="button" data-variant="link" data-stock-filter="low">Lihat semua</button>',
+          low.slice(0,5).map(renderLowStockRow).join("") ||
+          emptyState("Stok aman","Semua barang aktif di atas batas minimum."))}
+        ${dashboardCard("Transaksi terbaru", dashboardButton("history","Riwayat","link"),
+          recent.map(renderRecentRow).join("") ||
+          emptyState("Belum ada transaksi","Transaksi masuk dan keluar akan muncul di sini."))}
       </div>
-    </section>
+    </div>
+    ${productDetailId ? renderProductDetailModal(productDetailId) : ""}
   `;
 }
 
 function renderLowStockRow(product) {
-  return `
-    <div class="low-row">
-      <div>
-        <strong>${product.name}</strong>
-        <div class="muted">Total ${totalStock(product.id)} ${product.unit}, minimum ${product.minStock} ${product.unit}</div>
-      </div>
-      <span class="badge danger">Low stock</span>
-    </div>
-  `;
+  const qty = totalStock(product.id);
+  const unit = escapeAttribute(product.unit);
+  return `<button class="daily-row" data-detail-product="${product.id}">
+    <span>${escapeAttribute(product.name)}
+      <small>${escapeAttribute(productLocation(product.id)?.name || "-")} · Min. ${product.minStock} ${unit}</small>
+      ${stockProgress(product,qty)}
+    </span>
+    <span data-slot="badge" data-empty="${qty === 0}">${qty === 0 ? "Habis" : qty + " " + unit}</span>
+  </button>`;
 }
+
+function renderRecentRow(trx) {
+  const items = state.transactionItems.filter(i => i.transactionId === trx.id);
+  const first = productById(items[0]?.productId);
+  const name = first?.name || trx.id;
+  const inbound = trx.type === "INBOUND";
+  const amount = items.length===1 && first
+    ? (inbound ? "+" : "−")+items[0].quantity+" "+escapeAttribute(first.unit)
+    : items.length+" item";
+  return `<details class="daily-transaction">
+    <summary class="daily-row">
+      <span>${escapeAttribute(name)}${items.length > 1 ? " dan "+(items.length-1)+" lainnya" : ""}
+        <small>${amount} · ${formatDate(trx.createdAt)}</small>
+      </span>
+      <span data-slot="badge" data-inbound="${inbound}">${inbound ? "Masuk" : "Keluar"} ⌄</span>
+    </summary>${renderTransactionCard(trx)}
+  </details>`;
+}
+
 
 function renderInbound() {
   return `
@@ -1221,7 +1527,7 @@ function renderInbound() {
         <h2 class="section-title">Daftar Barang Masuk</h2>
         ${renderCart(inboundCart, "inbound")}
         <div class="actions" style="margin-top: 12px;">
-          <button class="btn" data-action="submit-inbound">Submit Barang Masuk</button>
+          <button class="btn" data-action="submit-inbound">Simpan barang Masuk</button>
           <button class="btn ghost" data-action="clear-inbound">Kosongkan</button>
         </div>
       </div>
@@ -1271,7 +1577,7 @@ function renderOutbound() {
         <h2 class="section-title">Daftar Barang Keluar</h2>
         ${renderCart(outboundCart, "outbound")}
         <div class="actions" style="margin-top: 12px;">
-          <button class="btn" data-action="submit-outbound">Submit Barang Keluar</button>
+          <button class="btn" data-action="submit-outbound">Simpan barang Keluar</button>
           <button class="btn ghost" data-action="clear-outbound">Kosongkan</button>
         </div>
       </div>
@@ -1286,14 +1592,14 @@ function renderCart(cart, type) {
       ${[...groupTransactionItemsByLocation(cart)]
         .map(([locationId, items]) => `
           <section class="cart-group">
-            <div class="cart-group-title">${type === "inbound" ? "Penyimpanan" : "Asal"}: ${locationById(locationId)?.name || "-"}</div>
+            <div class="cart-group-title">${type === "inbound" ? "Penyimpanan" : "Asal"}: ${escapeAttribute(locationById(locationId)?.name || "-")}</div>
             ${items.map((item) => {
               const product = productById(item.productId);
               return `
                 <div class="cart-row">
                   <div>
-                    <strong>${product.name}</strong>
-                    <div class="muted">${item.quantity} ${product.unit}${item.destId ? ` ke ${locationById(item.destId)?.name || "-"}` : ""}</div>
+                    <strong>${escapeAttribute(product.name)}</strong>
+                    <div class="muted">${item.quantity} ${escapeAttribute(product.unit)}${item.destId ? ` ke ${escapeAttribute(locationById(item.destId)?.name || "-")}` : ""}</div>
                   </div>
                   <button class="btn small danger" data-remove-cart="${type}" data-index="${cart.indexOf(item)}">Hapus</button>
                 </div>
@@ -1327,6 +1633,10 @@ function renderPurchase() {
       </div>
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
+    ${purchaseMode==="input" ? `<section class="expense-overview">
+      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(purchaseRecordsTotal(purchaseRecordsForDate(todayInputValue())))}</strong></div>
+      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(purchaseRecordsTotal(purchaseRecordsForMonth(todayInputValue().slice(0,7))))}</strong></div>
+    </section>` : ""}
     ${canViewPurchaseDashboard() ? renderPurchaseModeTabs() : `<section class="panel staff-note"><strong>Mode input ${roleLabel()}</strong><span class="muted">Anda bisa mencatat belanja dan melihat catatan belanja. Dashboard belanja hanya tampil untuk Admin.</span></section>`}
     ${canViewPurchaseDashboard() && purchaseMode === "dashboard" ? renderPurchaseDashboardPage(dashboardRecords) : renderPurchaseInputPage(draft, inputRecords)}
   `;
@@ -1355,7 +1665,7 @@ function renderPurchaseInputPage(draft, records) {
           <div class="purchase-header-grid">
             <div class="field">
               <label>Tanggal</label>
-              <input name="date" type="date" value="${draft.date}" required />
+              <input name="date" type="date" value="${escapeAttribute(draft.date)}" required />
             </div>
             <div class="field">
               <label>Outlet</label>
@@ -1450,12 +1760,12 @@ function renderPurchaseDashboardPage(records) {
       <div class="data-toolbar">
         <div>
           <h2 class="section-title">Catatan Belanja</h2>
-          <p class="muted">${outletLabel} - ${recordPeriodLabel}${purchaseRecordSearch ? ` - pencarian "${escapeAttribute(purchaseRecordSearch)}"` : ""}.</p>
+          <p class="muted">${escapeAttribute(outletLabel)} - ${escapeAttribute(recordPeriodLabel)}${purchaseRecordSearch ? ` - pencarian "${escapeAttribute(purchaseRecordSearch)}"` : ""}.</p>
         </div>
         <form id="purchase-record-filter-form" class="purchase-record-filter">
           <select name="recordOutlet">
             <option value="all" ${purchaseRecordOutletFilter === "all" ? "selected" : ""}>Global</option>
-            ${destinationLocations().map((location) => `<option value="${location.id}" ${Number(purchaseRecordOutletFilter) === location.id ? "selected" : ""}>${location.name}</option>`).join("")}
+            ${destinationLocations().map((location) => `<option value="${location.id}" ${Number(purchaseRecordOutletFilter) === location.id ? "selected" : ""}>${escapeAttribute(location.name)}</option>`).join("")}
           </select>
           <select name="recordPeriod">
             <option value="day" ${purchaseRecordPeriod === "day" ? "selected" : ""}>Per hari</option>
@@ -1496,17 +1806,17 @@ function renderPurchaseDashboard() {
         </div>
         <div class="field ${purchaseDashboardPeriod === "day" ? "" : "is-muted"}">
           <label>Tanggal</label>
-          <input name="filterDate" type="date" value="${purchaseFilterDate}" />
+          <input name="filterDate" type="date" value="${escapeAttribute(purchaseFilterDate)}" />
         </div>
         <div class="field ${purchaseDashboardPeriod === "month" ? "" : "is-muted"}">
           <label>Bulan</label>
-          <input name="filterMonth" type="month" value="${purchaseFilterMonth}" />
+          <input name="filterMonth" type="month" value="${escapeAttribute(purchaseFilterMonth)}" />
         </div>
         <button class="btn ghost" type="button" data-action="reset-purchase-filter">Hari Ini</button>
       </form>
     </section>
     <section class="grid cols-4 analytics-grid purchase-dashboard">
-      <div class="stat"><span>Total terpilih</span><strong>${formatCurrency(selectedTotal)}</strong><small>${periodTitle}</small></div>
+      <div class="stat"><span>Total terpilih</span><strong>${formatCurrency(selectedTotal)}</strong><small>${escapeAttribute(periodTitle)}</small></div>
       <div class="stat"><span>Bulan dipilih</span><strong>${formatCurrency(monthTotal)}</strong><small>${purchaseFilterMonth}</small></div>
       <div class="stat accent"><span>Catatan terpilih</span><strong>${selectedRecords.length}</strong><small>${purchaseDashboardPeriod === "month" ? "Catatan bulan ini" : "Catatan hari ini"}</small></div>
       <div class="stat"><span>Item terpilih</span><strong>${purchaseItemsCount(selectedRecords)}</strong><small>Rincian item dalam periode</small></div>
@@ -1517,24 +1827,24 @@ function renderPurchaseDashboard() {
         ${renderPurchaseTrendChart(trendRows)}
       </div>
       <div class="panel">
-        <h2 class="section-title">Grafik Outlet - ${periodTitle}</h2>
+        <h2 class="section-title">Grafik Outlet - ${escapeAttribute(periodTitle)}</h2>
         ${renderPurchaseOutletChart(selectedOutletTotals)}
       </div>
     </section>
     <section class="grid cols-2 purchase-summary-grid">
       <div class="panel">
-        <h2 class="section-title">Belanja per Outlet - ${periodTitle}</h2>
+        <h2 class="section-title">Belanja per Outlet - ${escapeAttribute(periodTitle)}</h2>
         ${renderPurchaseOutletBreakdown(selectedOutletTotals, "Belum ada belanja di periode ini.")}
       </div>
       <div class="panel">
         <h2 class="section-title">Ringkasan Outlet Bulanan</h2>
-        <div class="rank-list">${monthOutletTotals.some((row) => row.total !== 0) ? monthOutletTotals.filter((row) => row.total !== 0).slice(0, 5).map((row) => `<div><span>${row.location.name}<small>${row.records} catatan, ${row.items} item</small></span><strong>${formatCurrency(row.total)}</strong></div>`).join("") : `<div class="muted">Belum ada data outlet.</div>`}</div>
+        <div class="rank-list">${monthOutletTotals.some((row) => row.total !== 0) ? monthOutletTotals.filter((row) => row.total !== 0).slice(0, 5).map((row) => `<div><span>${escapeAttribute(row.location.name)}<small>${row.records} catatan, ${row.items} item</small></span><strong>${formatCurrency(row.total)}</strong></div>`).join("") : `<div class="muted">Belum ada data outlet.</div>`}</div>
       </div>
     </section>
     <section class="grid cols-2 purchase-summary-grid">
       <div class="panel">
         <h2 class="section-title">Top Item</h2>
-        <div class="rank-list">${itemTotals.length ? itemTotals.map((row) => `<div><span>${row.name}</span><strong>${formatCurrency(row.total)}</strong></div>`).join("") : `<div class="muted">Belum ada data item.</div>`}</div>
+        <div class="rank-list">${itemTotals.length ? itemTotals.map((row) => `<div><span>${escapeAttribute(row.name)}</span><strong>${formatCurrency(row.total)}</strong></div>`).join("") : `<div class="muted">Belum ada data item.</div>`}</div>
       </div>
       <div class="panel purchase-kpi-note">
         <h2 class="section-title">Catatan Filter</h2>
@@ -1559,7 +1869,7 @@ function renderPurchaseOutletBreakdown(rows, emptyText) {
         return `
           <div class="outlet-spend-row ${row.total === 0 ? "is-empty" : ""}">
             <div class="outlet-spend-head">
-              <span>${row.location.name}</span>
+              <span>${escapeAttribute(row.location.name)}</span>
               <strong>${formatCurrency(row.total)}</strong>
             </div>
             <div class="outlet-spend-bar"><span style="width: ${percent}%"></span></div>
@@ -1599,7 +1909,7 @@ function renderPurchaseOutletChart(rows) {
         const percent = Math.max(8, Math.round((Math.abs(row.total) / maxTotal) * 100));
         return `
           <div class="outlet-chart-row">
-            <div><strong>${row.location.name}</strong><small>${row.records} catatan, ${row.items} item</small></div>
+            <div><strong>${escapeAttribute(row.location.name)}</strong><small>${row.records} catatan, ${row.items} item</small></div>
             <div class="outlet-chart-track"><span style="width: ${percent}%"></span></div>
             <strong>${formatCurrency(row.total)}</strong>
           </div>
@@ -1663,23 +1973,23 @@ function renderPurchaseRecordCard(record) {
   const items = purchaseItemsFor(record.id);
   const rows = items.map((item) => {
     const product = item.productId ? productById(item.productId) : null;
-    return `<div><span>${product ? product.name : item.freeName || "Item bebas"}</span><strong>${formatCurrency(item.subtotal)}</strong></div>`;
+    return `<div><span>${escapeAttribute(product ? product.name : item.freeName || "Item bebas")}</span><strong>${formatCurrency(item.subtotal)}</strong></div>`;
   });
   return `
     <article class="card purchase-card">
       <div class="transaction-card-head">
         <div class="transaction-card-title">
           <span class="badge ${record.type === "ADJUSTMENT" ? "warn" : ""}">${record.type === "ADJUSTMENT" ? "Koreksi" : "Belanja"}</span>
-          <strong>${record.id}</strong>
+          <strong>${escapeAttribute(record.id)}</strong>
         </div>
         <strong>${formatCurrency(purchaseTotal(record.id))}</strong>
       </div>
       <div class="transaction-card-meta">
         <span>${formatShortDate(record.date)}</span>
-        <span>${outlet ? outlet.name : "-"}</span>
-        <span>${user ? user.name : "-"}</span>
+        <span>${escapeAttribute(outlet ? outlet.name : "-")}</span>
+        <span>${user ? escapeAttribute(user.name) : "-"}</span>
       </div>
-      ${record.note ? `<div class="muted">${record.note}</div>` : ""}
+      ${record.note ? `<div class="muted">${escapeAttribute(record.note)}</div>` : ""}
       <div class="transaction-card-items">
         ${rows.slice(0, 5).join("")}
       </div>
@@ -1693,12 +2003,21 @@ function renderHistory() {
     <div class="page-head motion-fade">
       <div>
         <h1>Riwayat Transaksi</h1>
-        <p>Lihat transaksi per ID atau pergerakan tiap barang dalam 30 hari terakhir.</p>
+        <p>Telusuri transaksi atau pergerakan barang berdasarkan tanggal.</p>
       </div>
     </div>
     <div class="tabs">
       <button class="${historyTab === "transaction" ? "active" : ""}" data-history-tab="transaction">Per Transaksi</button>
       <button class="${historyTab === "item" ? "active" : ""}" data-history-tab="item">Per Barang</button>
+    </div>
+    <div class="range-bar">
+      ${Object.entries(rangeLabels).map(([value,label])=>`<button data-range="${value}" aria-pressed="${value===historyRange}">${label}</button>`).join("")}
+      <input aria-label="Tanggal transaksi" type="date" id="history-date" value="${historyRange in rangeLabels ? "" : historyRange}">
+      <select aria-label="Jenis transaksi" id="history-kind">
+        <option value="">Semua jenis</option>
+        <option value="INBOUND" ${historyKind==="INBOUND"?"selected":""}>Masuk</option>
+        <option value="OUTBOUND" ${historyKind==="OUTBOUND"?"selected":""}>Keluar</option>
+      </select>
     </div>
     ${historyTab === "transaction" ? renderTransactionHistory() : renderItemHistory()}
   `;
@@ -1706,19 +2025,24 @@ function renderHistory() {
 
 function renderTransactionHistory() {
   const rows = [...state.transactions].reverse();
-  const page = paginateRows(rows, historyPage, 9);
+  const page = {rows,page:historyPage,pageCount:state.pageCount||1};
   historyPage = page.page;
   return `
     <section class="transaction-history-list">
       ${rows.length ? page.rows.map(renderTransactionCard).join("") : `<div class="panel muted">Belum ada transaksi.</div>`}
     </section>
-    ${page.pageCount > 1 ? `
+    ${historyControls(page)}
+  `;
+}
+
+function historyControls(page) {
+  if (page.pageCount <= 1) return "";
+  return `
       <nav class="history-pagination" aria-label="Pagination riwayat transaksi">
         <button class="btn secondary small" data-history-page="${page.page - 1}" ${page.page === 1 ? "disabled" : ""}>← Sebelumnya</button>
         <span>Halaman ${page.page} dari ${page.pageCount}</span>
         <button class="btn secondary small" data-history-page="${page.page + 1}" ${page.page === page.pageCount ? "disabled" : ""}>Berikutnya →</button>
       </nav>
-    ` : ""}
   `;
 }
 
@@ -1739,11 +2063,11 @@ function renderTransactionCard(trx) {
   });
   const renderGroups = (groupList, showLocation = true) => groupList.map(([locationId, groupItems]) => `
     <section class="transaction-location-group">
-      ${showLocation ? `<div class="transaction-location-title">${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${locationById(locationId)?.name || "-"}</div>` : ""}
+      ${showLocation ? `<div class="transaction-location-title">${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${escapeAttribute(locationById(locationId)?.name || "-")}</div>` : ""}
       <div class="transaction-location-items">
         ${groupItems.map((item) => {
           const product = productById(item.productId);
-          return `<div><span>${product ? product.name : "Barang tidak ditemukan"}</span><strong>${item.quantity} ${product ? product.unit : ""}</strong></div>`;
+          return `<div><span>${escapeAttribute(product ? product.name : "Barang tidak ditemukan")}</span><strong>${item.quantity} ${escapeAttribute(product ? product.unit : "")}</strong></div>`;
         }).join("")}
       </div>
     </section>
@@ -1756,15 +2080,15 @@ function renderTransactionCard(trx) {
     <article class="card transaction-card">
       <div class="transaction-card-head">
         <div class="transaction-card-title">
-          <strong>${trx.id}</strong>
+          <strong>${escapeAttribute(trx.id)}</strong>
           <span class="badge ${trx.type === "OUTBOUND" ? "warn" : ""}">${trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span>
         </div>
-        <button class="btn secondary small" data-share-trx="${trx.id}">Share WA</button>
+        <button class="btn secondary small" data-share-trx="${escapeAttribute(trx.id)}">Bagikan via WA</button>
       </div>
       <div class="transaction-card-meta">
         <span>${formatDate(trx.createdAt)}</span>
-        <span>${user ? user.name : "-"}</span>
-        <span>${locationText}</span>
+        <span>${user ? escapeAttribute(user.name) : "-"}</span>
+        <span>${escapeAttribute(locationText)}</span>
       </div>
       <div class="transaction-card-items">
         ${renderGroups(visibleGroups)}
@@ -1780,7 +2104,7 @@ function renderTransactionCard(trx) {
 }
 
 function renderItemHistory() {
-  const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+
   const selectedProductId = Number(itemHistoryProductId);
   const selectedProduct = selectedProductId
     ? productById(selectedProductId)
@@ -1793,7 +2117,7 @@ function renderItemHistory() {
     .filter(
       (row) =>
         row.trx &&
-        new Date(row.trx.createdAt).getTime() >= since &&
+
         selectedProductId &&
         row.item.productId === selectedProductId,
     )
@@ -1810,7 +2134,7 @@ function renderItemHistory() {
   return `
     <section class="panel" style="margin-bottom: 16px;">
       <h2 class="section-title">Cari Barang</h2>
-      <p class="muted">Pilih nama barang dari dropdown untuk melihat stok saat ini dan pergerakan 30 hari terakhir.</p>
+      <p class="muted">Pilih barang untuk melihat stok dan pergerakan pada periode terpilih.</p>
       <div class="field" style="margin-top: 14px;">
         <label>Nama Barang</label>
         <select id="item-history-product">
@@ -1818,7 +2142,7 @@ function renderItemHistory() {
           ${activeProducts()
             .map(
               (product) =>
-                `<option value="${product.id}" ${selectedProductId === product.id ? "selected" : ""}>${product.name}</option>`,
+                `<option value="${product.id}" ${selectedProductId === product.id ? "selected" : ""}>${escapeAttribute(product.name)}</option>`,
             )
             .join("")}
         </select>
@@ -1830,8 +2154,8 @@ function renderItemHistory() {
       <section class="stock-focus-card" style="margin-bottom: 16px;">
         <div class="stock-display">
           <span>Jumlah Sisa / Stok</span>
-          <strong>${selectedStock} ${selectedProduct.unit}</strong>
-          <small>${selectedProduct.name} - ${productLocation(selectedProduct.id)?.name || "-"}</small>
+          <strong>${selectedStock} ${escapeAttribute(selectedProduct.unit)}</strong>
+          <small>${escapeAttribute(selectedProduct.name)} - ${escapeAttribute(productLocation(selectedProduct.id)?.name || "-")}</small>
         </div>
       </section>
 
@@ -1852,11 +2176,12 @@ function renderItemHistory() {
             </tr>
           </thead>
           <tbody>
-            ${selectedProduct ? (rows.length ? rows.map(renderItemHistoryRow).join("") : `<tr><td colspan="6" class="muted">Belum ada histori untuk barang ini dalam 30 hari terakhir.</td></tr>`) : `<tr><td colspan="6" class="muted">Pilih barang terlebih dahulu.</td></tr>`}
+            ${selectedProduct ? (rows.length ? rows.map(renderItemHistoryRow).join("") : `<tr><td colspan="6" class="muted">Belum ada histori untuk barang ini pada periode ini.</td></tr>`) : `<tr><td colspan="6" class="muted">Pilih barang terlebih dahulu.</td></tr>`}
           </tbody>
         </table>
       </div>
     </section>
+    ${selectedProduct ? historyControls({page:historyPage,pageCount:state.pageCount}) : ""}
   `;
 }
 
@@ -1868,11 +2193,11 @@ function renderItemHistoryRow(row) {
   return `
     <tr>
       <td>${formatDate(row.trx.createdAt)}</td>
-      <td>${product.name}</td>
+      <td>${escapeAttribute(product.name)}</td>
       <td><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span></td>
-      <td>${row.item.quantity} ${product.unit}</td>
-      <td>${source ? source.name : "-"}${row.trx.type === "OUTBOUND" ? ` -> ${dest?.name || "-"}` : ""}</td>
-      <td>${user ? user.name : "-"}</td>
+      <td>${row.item.quantity} ${escapeAttribute(product.unit)}</td>
+      <td>${escapeAttribute(source ? source.name : "-")}${row.trx.type === "OUTBOUND" ? ` -> ${escapeAttribute(dest?.name || "-")}` : ""}</td>
+      <td>${user ? escapeAttribute(user.name) : "-"}</td>
     </tr>
   `;
 }
@@ -1903,7 +2228,7 @@ function renderWarehouse() {
             <article class="warehouse-card">
               <div class="warehouse-head">
                 <div><span class="warehouse-icon">${icons.warehouse}</span></div>
-                <div><h3>${location.name}</h3><p>${products.length} SKU aktif</p></div>
+                <div><h3>${escapeAttribute(location.name)}</h3><p>${products.length} SKU aktif</p></div>
                 <span class="badge ${low.length ? "warn" : ""}">${low.length ? `${low.length} low` : "Stabil"}</span>
               </div>
               <div class="capacity-bar"><span style="width: ${percent}%"></span></div>
@@ -1912,7 +2237,7 @@ function renderWarehouse() {
                 <div><span>Min. alert</span><strong>${low.length}</strong></div>
               </div>
               <div class="mini-stock-list">
-                ${products.slice(0, 4).map((product) => `<button data-detail-product="${product.id}"><span>${product.name}</span><strong>${stockFor(product.id, location.id)} ${product.unit}</strong></button>`).join("") || `<div class="muted">Belum ada barang.</div>`}
+                ${products.slice(0, 4).map((product) => `<button data-detail-product="${product.id}"><span>${escapeAttribute(product.name)}</span><strong>${stockFor(product.id, location.id)} ${escapeAttribute(product.unit)}</strong></button>`).join("") || `<div class="muted">Belum ada barang.</div>`}
               </div>
             </article>
           `;
@@ -1943,13 +2268,13 @@ function renderMaster() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Master Data</h1>
-        <p>Fokus utama halaman ini adalah data stok per lokasi. Tambah barang tersedia dari tombol aksi.</p>
+        <h1>Stok barang</h1>
+        <p>Cek stok per lokasi dan batas minimum barang.</p>
       </div>
       <div class="actions">
         <button class="btn" data-action="open-product-modal">Tambah Barang</button>
-        <button class="btn secondary" data-action="toggle-low">${masterLowOnly ? "Tampilkan Semua" : "Filter Low Stock"}</button>
-        <button class="btn secondary" data-action="share-stock">Share Stok WA</button>
+        <button class="btn secondary" data-action="toggle-low">${masterLowOnly ? "Tampilkan Semua" : "Stok menipis"}</button>
+        <button class="btn secondary" data-action="share-stock">Bagikan stok via WA</button>
       </div>
     </div>
     <section class="panel data-panel">
@@ -1960,12 +2285,12 @@ function renderMaster() {
               <label>Cari stok</label>
               <input name="query" value="${escapeAttribute(masterSearchQuery)}" placeholder="Nama barang atau lokasi" autocomplete="off" />
             </div>
-            <button class="btn secondary" type="submit">Search</button>
+            <button class="btn secondary" type="submit">Cari</button>
             ${masterSearchQuery ? `<button class="btn ghost" type="button" data-action="clear-master-search">Reset</button>` : ""}
           </form>
-          <p class="muted">${products.length} barang ditampilkan${masterLowOnly ? " dalam filter low stock" : ""}${masterSearchQuery ? ` untuk "${escapeAttribute(masterSearchQuery)}"` : ""}.</p>
+          <p class="muted">${products.length} barang ditampilkan${masterLowOnly ? " dengan stok menipis" : ""}${masterSearchQuery ? ` untuk "${escapeAttribute(masterSearchQuery)}"` : ""}.</p>
         </div>
-        ${canUseBulkImport() ? renderImportBox() : `<span class="badge">${roleLabel()}: tambah single item aktif</span>`}
+        ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}
       </div>
         <div class="table-wrap">
           <table>
@@ -1999,8 +2324,9 @@ function renderProductDetailModal(productId) {
   const quantity = stockFor(product.id, product.locationId);
   const low = quantity <= Number(product.minStock);
   const lastPurchase = isAdmin() ? lastPurchaseInfo(product.id) : null;
-  const itemRows = state.transactionItems
-    .map((item) => ({ item, trx: state.transactions.find((trx) => trx.id === item.transactionId) }))
+  const detail=state.detailHistory||state;
+  const itemRows = detail.transactionItems
+    .map((item) => ({ item, trx: detail.transactions.find((trx) => trx.id === item.transactionId) }))
     .filter((row) => row.trx && row.item.productId === product.id)
     .slice(-5)
     .reverse();
@@ -2009,27 +2335,27 @@ function renderProductDetailModal(productId) {
       <section class="modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
         <div class="modal-head">
           <div>
-            <span class="eyebrow">Product detail</span>
-            <h2 id="detail-modal-title">${product.name}</h2>
-            <p class="muted">${location ? location.name : "-"} - satuan ${product.unit}</p>
+            <span class="eyebrow">Detail barang</span>
+            <h2 id="detail-modal-title">${escapeAttribute(product.name)}</h2>
+            <p class="muted">${escapeAttribute(location ? location.name : "-")} - satuan ${escapeAttribute(product.unit)}</p>
           </div>
           <button class="icon-btn" type="button" data-action="close-product-detail" aria-label="Tutup">x</button>
         </div>
         <div class="detail-grid">
-          <div class="detail-stat"><span>Stok saat ini</span><strong>${quantity} ${product.unit}</strong></div>
-          <div class="detail-stat"><span>Minimum stok</span><strong>${product.minStock} ${product.unit}</strong></div>
+          <div class="detail-stat"><span>Stok saat ini</span><strong>${quantity} ${escapeAttribute(product.unit)}</strong></div>
+          <div class="detail-stat"><span>Minimum stok</span><strong>${product.minStock} ${escapeAttribute(product.unit)}</strong></div>
           ${isAdmin() ? `<div class="detail-stat"><span>Harga beli terakhir</span><strong>${lastPurchase ? formatCurrency(lastPurchase.item.unitPrice) : "-"}</strong></div>` : ""}
-          <div class="detail-stat"><span>Status</span><strong class="${low ? "text-danger" : "text-success"}">${low ? "Low" : "Aman"}</strong></div>
+          <div class="detail-stat"><span>Status</span><strong class="${low ? "text-danger" : "text-success"}">${quantity===0 ? "Habis" : low ? "Menipis" : "Aman"}</strong></div>
         </div>
         <div class="panel inner-panel">
           <h3 class="section-title">Aktivitas terbaru</h3>
           <div class="detail-activity">
-            ${itemRows.length ? itemRows.map((row) => `<div><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span><strong>${row.item.quantity} ${product.unit}</strong><small>${formatDate(row.trx.createdAt)}</small></div>`).join("") : emptyState("Belum ada aktivitas", "Riwayat produk ini akan muncul setelah transaksi pertama.")}
+            ${itemRows.length ? itemRows.map((row) => `<div><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span><strong>${row.item.quantity} ${escapeAttribute(product.unit)}</strong><small>${formatDate(row.trx.createdAt)}</small></div>`).join("") : emptyState("Belum ada aktivitas", "Riwayat produk ini akan muncul setelah transaksi pertama.")}
           </div>
         </div>
         <div class="actions" style="margin-top: 14px;">
-          <button class="btn" data-route="inbound">Restock</button>
-          <button class="btn ghost" data-route="outbound">Distribusi</button>
+          <button class="btn" data-route="inbound">Barang masuk</button>
+          <button class="btn ghost" data-route="outbound">Barang keluar</button>
         </div>
       </section>
     </div>
@@ -2055,12 +2381,12 @@ function renderProductModal() {
         <form id="product-form" class="grid">
           <div class="field">
             <label>Nama barang</label>
-            <input name="name" placeholder="Contoh: Saus Tare" value="${editingProduct ? editingProduct.name : ""}" required autofocus />
+            <input name="name" placeholder="Contoh: Saus Tare" value="${editingProduct ? escapeAttribute(editingProduct.name) : ""}" required autofocus />
           </div>
           <div class="form-grid">
             <div class="field">
               <label>Satuan</label>
-              <input name="unit" placeholder="kg / pcs / pack" value="${editingProduct ? editingProduct.unit : ""}" required />
+              <input name="unit" placeholder="kg / pcs / pack" value="${editingProduct ? escapeAttribute(editingProduct.unit) : ""}" required />
             </div>
             <div class="field">
               <label>Minimum stok</label>
@@ -2126,12 +2452,12 @@ function renderImportPreviewModal() {
                 .map(
                   (row) => `
                     <tr>
-                      <td>${row.name || "-"}</td>
-                      <td>${row.unit || "-"}</td>
+                      <td>${escapeAttribute(row.name || "-")}</td>
+                      <td>${escapeAttribute(row.unit || "-")}</td>
                       <td>${row.minStock}</td>
                       <td>${row.quantity || 0}</td>
-                      <td>${row.locationName || "Gudang Utama"}</td>
-                      <td><span class="badge ${row.valid ? "" : "danger"}">${row.valid ? "Siap" : row.error}</span></td>
+                      <td>${escapeAttribute(row.locationName || "Gudang Utama")}</td>
+                      <td><span class="badge ${row.valid ? "" : "danger"}">${escapeAttribute(row.valid ? "Siap" : row.error)}</span></td>
                     </tr>
                   `,
                 )
@@ -2155,18 +2481,39 @@ function renderProductRow(product) {
   const lastPurchase = isAdmin() ? lastPurchaseInfo(product.id) : null;
   return `
     <tr>
-      <td><strong>${product.name}</strong><div class="muted">${product.unit}</div></td>
-      <td>${quantity} ${product.unit}</td>
-      <td>${product.minStock} ${product.unit}</td>
-      <td>${location ? location.name : "-"}</td>
+      <td><button class="product-link" data-detail-product="${product.id}">${escapeAttribute(product.name)}</button><div class="muted">${escapeAttribute(product.unit)}</div></td>
+      <td>${quantity} ${escapeAttribute(product.unit)}${stockProgress(product,quantity)}</td>
+      <td>${product.minStock} ${escapeAttribute(product.unit)}</td>
+      <td>${escapeAttribute(location ? location.name : "-")}</td>
       ${isAdmin() ? `<td>${lastPurchase ? `<strong>${formatCurrency(lastPurchase.item.unitPrice)}</strong><div class="muted">${formatShortDate(lastPurchase.record.date)}</div>` : `<span class="muted">-</span>`}</td>` : ""}
-      <td><span class="badge ${low ? "danger" : ""}">${low ? "Low" : "Aman"}</span></td>
+      <td><span class="badge ${quantity===0 ? "danger" : low ? "warn" : ""}">${quantity===0 ? "Habis" : low ? "Menipis" : "Aman"}</span></td>
       ${isAdmin() ? `<td><div class="table-actions"><button class="icon-btn soft" title="Detail" data-detail-product="${product.id}">${icons.eye}</button><button class="icon-btn soft" title="Edit" data-edit-product="${product.id}">${icons.edit}</button><button class="icon-btn danger" title="Nonaktifkan" data-delete-product="${product.id}">${icons.trash}</button></div></td>` : ""}
     </tr>
   `;
 }
 
 function bindPageEvents() {
+  bindQuantityAndSave();
+  document.querySelectorAll("[data-share-trx]").forEach((button) => {
+    button.addEventListener("click", () => shareTransaction(button.dataset.shareTrx));
+  });
+  if (route === "dashboard") {
+    bindStockLookup();
+    document.querySelectorAll("[data-today]").forEach(b=>b.onclick=()=>showHistory(1,"transaction","","today",b.dataset.today));
+    document.querySelector("#stock-lookup")?.addEventListener("submit", event => {
+      event.preventDefault();
+      masterSearchQuery = event.currentTarget.elements.query.value.trim();
+      masterLowOnly = false;
+      setRoute("master");
+    });
+    document.querySelectorAll("[data-stock-filter]").forEach(button => {
+      button.addEventListener("click", () => {
+        masterSearchQuery = "";
+        masterLowOnly = button.dataset.stockFilter === "low";
+        setRoute("master");
+      });
+    });
+  }
   if (route === "dashboard" || route === "master") {
     document
       .querySelectorAll('[data-action="share-stock"]')
@@ -2177,12 +2524,13 @@ function bindPageEvents() {
   if (route === "outbound") bindOutbound();
   if (route === "purchase") bindPurchase();
   if (route === "history") bindHistory();
+  if (route === "users" && isAdmin()) bindUsers(document.getElementById("accounts"));
   if (route === "master") bindMaster();
 
   document.querySelectorAll("[data-detail-product]").forEach((button) => {
+    if (button.closest(".data-panel tbody")) return;
     button.addEventListener("click", () => {
-      productDetailId = Number(button.dataset.detailProduct);
-      render();
+      openProductDetail(Number(button.dataset.detailProduct));
     });
   });
   document.querySelectorAll('[data-action="close-product-detail"]').forEach((button) => {
@@ -2442,30 +2790,43 @@ function bindProductSearch(formElement, locationFieldName) {
 }
 
 function bindHistory() {
+  document.querySelectorAll("[data-range]").forEach(button=>{
+    button.onclick=()=>showHistory(1,historyTab,itemHistoryProductId,button.dataset.range);
+  });
+  document.querySelector("#history-date").onchange=e=>{
+    if (e.target.validity.valid) showHistory(1,historyTab,itemHistoryProductId,e.target.value || "all");
+  };
+  document.querySelector("#history-kind").onchange=e=>showHistory(1,historyTab,itemHistoryProductId,historyRange,e.target.value);
   document.querySelectorAll("[data-history-tab]").forEach((button) => {
     button.addEventListener("click", () => {
-      historyTab = button.dataset.historyTab;
-      render();
+      showHistory(1,button.dataset.historyTab);
     });
   });
   document.querySelectorAll("[data-history-page]").forEach((button) => {
     button.addEventListener("click", () => {
-      historyPage = Number(button.dataset.historyPage);
-      render();
+      showHistory(Number(button.dataset.historyPage));
     });
   });
   const itemHistoryProduct = document.getElementById("item-history-product");
   if (itemHistoryProduct) {
     itemHistoryProduct.addEventListener("change", () => {
-      itemHistoryProductId = itemHistoryProduct.value;
-      render();
+      showHistory(1,"item",itemHistoryProduct.value);
     });
   }
-  document.querySelectorAll("[data-share-trx]").forEach((button) => {
-    button.addEventListener("click", () =>
-      shareTransaction(button.dataset.shareTrx),
-    );
-  });
+}
+
+function bindStockRows(panel) {
+  panel.querySelector("tbody").onclick=event=>{
+    const button=event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.detailProduct) openProductDetail(Number(button.dataset.detailProduct));
+    if (button.dataset.deleteProduct) deleteProduct(Number(button.dataset.deleteProduct));
+    if (button.dataset.editProduct) {
+      masterEditingProductId=Number(button.dataset.editProduct);
+      masterModalOpen=true;
+      render();
+    }
+  };
 }
 
 function bindMaster() {
@@ -2512,6 +2873,16 @@ function bindMaster() {
     });
   const masterSearchForm = document.getElementById("master-search-form");
   if (masterSearchForm) {
+    const input=masterSearchForm.elements.query;
+    input.oninput=()=>{
+      masterSearchQuery=input.value;
+      const rows=masterVisibleProducts();
+      const panel=masterSearchForm.closest(".data-panel");
+      panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
+        '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';
+      panel.querySelector(".master-search-block p").textContent=rows.length+" barang ditampilkan";
+
+    };
     masterSearchForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -2528,18 +2899,7 @@ function bindMaster() {
       render();
     });
   }
-  document.querySelectorAll("[data-delete-product]").forEach((button) => {
-    button.addEventListener("click", () =>
-      deleteProduct(Number(button.dataset.deleteProduct)),
-    );
-  });
-  document.querySelectorAll("[data-edit-product]").forEach((button) => {
-    button.addEventListener("click", () => {
-      masterEditingProductId = Number(button.dataset.editProduct);
-      masterModalOpen = true;
-      render();
-    });
-  });
+  bindStockRows(document.querySelector(".data-panel"));
   const excelInput = document.getElementById("excel-import");
   if (excelInput) excelInput.addEventListener("change", importExcel);
   document
@@ -2562,6 +2922,7 @@ function bindMaster() {
 }
 
 async function saveProduct(input) {
+  if (saving) return;
   const name = String(input.name || "").trim();
   const unit = String(input.unit || "").trim();
   const minStock = Number(input.minStock || 0);
@@ -2570,29 +2931,18 @@ async function saveProduct(input) {
   if (minStock < 0) return toast("Minimum stok tidak boleh negatif.");
   if (!locationById(locationId))
     return toast("Lokasi penyimpanan wajib dipilih.");
-  const duplicate = state.products.some(
+  const duplicate = state.products.find(
     (product) =>
       product.id !== input.id &&
-      product.name.toLowerCase() === name.toLowerCase() &&
-      product.active !== false,
+      product.name.trim().toLowerCase() === name.toLowerCase(),
   );
-  if (duplicate) return toast("Nama barang sudah ada.");
+  if (duplicate) return toast(duplicate.active === false ? "Nama sudah dipakai barang nonaktif. Hubungi Admin." : "Nama barang sudah ada.");
 
   if (input.id) {
     if (!isAdmin()) return toast("Hanya Admin yang bisa mengedit barang.");
     const product = productById(input.id);
     if (!product) return toast("Barang tidak ditemukan.");
-    const previousLocationId = product.locationId;
-    const quantity = stockFor(product.id, previousLocationId);
-    product.name = name;
-    product.unit = unit;
-    product.minStock = minStock;
-    product.locationId = locationId;
-    state.productStocks = state.productStocks.filter(
-      (stock) => stock.productId !== product.id,
-    );
-    setStock(product.id, locationId, quantity);
-    if (!(await saveState("product-update"))) return;
+    if (!(await saveState("product-update",{product:{id:input.id,name,unit,minStock,locationId}}))) return;
     masterModalOpen = false;
     masterEditingProductId = null;
     toast("Barang berhasil diperbarui.");
@@ -2600,17 +2950,10 @@ async function saveProduct(input) {
     return;
   }
 
-  const product = {
-    id: nextId(state.products),
-    name,
-    unit,
-    minStock,
-    locationId,
-    active: true,
-  };
-  state.products.push(product);
-  setStock(product.id, locationId, 0);
-  if (!(await saveState("product-create"))) return;
+  const product = {name,unit,minStock,locationId};
+  if (!(await saveState("product-create",{product}))) return;
+  masterLowOnly = false;
+  masterSearchQuery = name;
   masterModalOpen = false;
   masterEditingProductId = null;
   toast("Barang berhasil ditambahkan.");
@@ -2618,56 +2961,48 @@ async function saveProduct(input) {
 }
 
 async function deleteProduct(productId) {
+  if (saving) return;
   const product = productById(productId);
   if (!product || !isAdmin()) return;
-  product.active = false;
-  if (!(await saveState("product-deactivate"))) return;
+  if (!(await confirmAction("Nonaktifkan "+product.name+"? Riwayat transaksi tetap tersimpan.","Nonaktifkan"))) return;
+  if (!(await saveState("product-deactivate",{product:{id:productId}}))) return;
   toast("Barang dinonaktifkan.");
   render();
 }
 
 async function submitInbound() {
+  if (saving) return;
   if (!inboundCart.length) return toast("Daftar barang masuk masih kosong.");
   if (
-    !window.confirm(
+    !(await confirmAction(
       `Simpan ${inboundCart.length} item barang masuk sebagai satu transaksi?`,
-    )
+    ))
   )
     return;
   const id = trxId();
   const locations = new Set(inboundCart.map((item) => productById(item.productId)?.locationId));
-  state.transactions.push({
+  const transaction = {
     id,
     type: "INBOUND",
     userId: currentUser().id,
     sourceLocationId: locations.size === 1 ? [...locations][0] : null,
     destLocationId: null,
     createdAt: new Date().toISOString(),
-  });
-  inboundCart.forEach((item) => {
-    state.transactionItems.push({
-      id: nextId(state.transactionItems),
-      transactionId: id,
-      productId: item.productId,
-      locationId: item.locationId,
-      quantity: item.quantity,
-    });
-    setStock(
-      item.productId,
-      item.locationId,
-      stockFor(item.productId, item.locationId) + item.quantity,
-    );
-  });
-  if (!(await saveState("inbound"))) return;
+  };
+  const items = inboundCart.map(item=>({productId:item.productId, locationId:item.locationId, quantity:item.quantity}));
+  if (!(await saveState("transactions",{transaction,items}))) return;
   inboundCart = [];
-  toast(`Transaksi ${id} tersimpan.`);
+  toast("Transaksi tersimpan.");
   route = "history";
   historyTab = "transaction";
+  historyRange = "all";
+  historyKind = "";
   historyPage = 1;
   render();
 }
 
 async function submitOutbound() {
+  if (saving) return;
   if (!outboundCart.length) return toast("Daftar barang keluar masih kosong.");
   for (const item of outboundCart) {
     if (stockFor(item.productId, item.sourceId) < item.quantity) {
@@ -2675,58 +3010,48 @@ async function submitOutbound() {
     }
   }
   if (
-    !window.confirm(
+    !(await confirmAction(
       `Simpan ${outboundCart.length} item barang keluar sebagai satu transaksi?`,
-    )
+    ))
   )
     return;
   const id = trxId();
   const first = outboundCart[0];
   const locations = new Set(outboundCart.map((item) => item.sourceId));
-  state.transactions.push({
+  const transaction = {
     id,
     type: "OUTBOUND",
     userId: currentUser().id,
     sourceLocationId: locations.size === 1 ? first.sourceId : null,
     destLocationId: first.destId,
     createdAt: new Date().toISOString(),
-  });
-  outboundCart.forEach((item) => {
-    state.transactionItems.push({
-      id: nextId(state.transactionItems),
-      transactionId: id,
-      productId: item.productId,
-      locationId: item.sourceId,
-      quantity: item.quantity,
-    });
-    setStock(
-      item.productId,
-      item.sourceId,
-      stockFor(item.productId, item.sourceId) - item.quantity,
-    );
-  });
-  if (!(await saveState("outbound"))) return;
+  };
+  const items = outboundCart.map(item=>({productId:item.productId, locationId:item.sourceId, quantity:item.quantity}));
+  if (!(await saveState("transactions",{transaction,items}))) return;
   outboundCart = [];
-  toast(`Transaksi ${id} tersimpan.`);
+  toast("Transaksi tersimpan.");
   route = "history";
   historyTab = "transaction";
+  historyRange = "all";
+  historyKind = "";
   historyPage = 1;
   render();
 }
 
 async function submitPurchase() {
+  if (saving) return;
   if (!purchaseCart.length) return toast("Daftar belanja masih kosong.");
   const first = purchaseCart[0];
   const outlet = locationById(first.outletLocationId);
   if (!outlet || outlet.type !== "DESTINATION") return toast("Outlet wajib memakai lokasi tujuan.");
   if (
-    !window.confirm(
+    !(await confirmAction(
       `Simpan ${purchaseCart.length} item ${first.type === "ADJUSTMENT" ? "koreksi" : "belanja"} dengan total ${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}?`,
-    )
+    ))
   )
     return;
   const id = purchaseId();
-  state.purchaseRecords.push({
+  const record = {
     id,
     outletLocationId: first.outletLocationId,
     userId: currentUser().id,
@@ -2734,24 +3059,12 @@ async function submitPurchase() {
     note: first.note,
     type: first.type,
     createdAt: new Date().toISOString(),
-  });
-  purchaseCart.forEach((item) => {
-    state.purchaseItems.push({
-      id: nextId(state.purchaseItems),
-      purchaseId: id,
-      productId: item.productId,
-      freeName: item.freeName,
-      quantity: item.quantity,
-      unit: item.unit,
-      unitPrice: item.unitPrice,
-      subtotal: item.quantity * item.unitPrice,
-    });
-  });
-  if (!(await saveState("purchase"))) return;
+  };
+  if (!(await saveState("purchase",{record,items:purchaseCart}))) return;
   purchaseFilterDate = first.date;
   purchaseFilterMonth = first.date.slice(0, 7);
   purchaseCart = [];
-  toast(`Catatan belanja ${id} tersimpan.`);
+  toast("Catatan belanja tersimpan.");
   route = "purchase";
   render();
 }
@@ -2783,7 +3096,7 @@ function transactionText(trxIdValue) {
 
 function masterStockContextLabel() {
   const filters = [];
-  if (masterLowOnly) filters.push("Low stock");
+  if (masterLowOnly) filters.push("Stok menipis");
   if (masterSearchQuery.trim()) filters.push(`Cari: ${masterSearchQuery.trim()}`);
   return filters.length ? filters.join(" | ") : "Semua stok";
 }
@@ -2839,6 +3152,7 @@ async function importExcel(event) {
     return;
   }
 
+  const generation = stateGeneration;
   try {
     const response = await fetch(`${API_BASE || "/api"}/import-preview`, {
       method: "POST",
@@ -2847,11 +3161,15 @@ async function importExcel(event) {
       },
       body: await file.arrayBuffer(),
     });
+    if (generation !== stateGeneration) return;
+    if (response.status === 401) return expireSession();
     if (!response.ok) {
       const message = await response.text();
       throw new Error(message || "Preview import gagal");
     }
-    csvImportPreview = await response.json();
+    const preview = await response.json();
+    if (generation !== stateGeneration) return;
+    csvImportPreview = preview;
     render();
   } catch (error) {
     toast("File Excel tidak bisa dibaca. Pastikan memakai template .xlsx.");
@@ -2861,25 +3179,14 @@ async function importExcel(event) {
 }
 
 async function confirmExcelImport() {
+  if (saving) return;
   if (!csvImportPreview || !canUseBulkImport()) return;
   const validRows = csvImportPreview.rows.filter((row) => row.valid);
-  validRows.forEach((row) => {
-    const product = {
-      id: nextId(state.products),
-      name: row.name,
-      unit: row.unit,
-      minStock: row.minStock,
-      locationId: row.locationId,
-      active: true,
-    };
-    state.products.push(product);
-    setStock(product.id, product.locationId, Number(row.quantity || 0));
-  });
-  if (!(await saveState("import"))) return;
+  if (!(await saveState("import",{rows:validRows}))) return;
   csvImportPreview = null;
   toast(`${validRows.length} barang berhasil diimport.`);
   render();
 }
 
-render();
-hydrateStateFromBackend();
+if (API_BASE) hydrateStateFromBackend();
+else render();

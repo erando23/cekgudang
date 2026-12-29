@@ -1,6 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
+process.env.NODE_ENV="test";
+process.env.TURSO_DATABASE_URL="file::memory:";
+delete process.env.TURSO_AUTH_TOKEN;
 const server = require("../server");
 const { assertStateRevision, createSessionToken, hashPassword, readSessionToken, verifyPassword } = server;
 
@@ -25,23 +28,24 @@ const { assertStateRevision, createSessionToken, hashPassword, readSessionToken,
 
 async function remoteSaveCheck(operation) {
   const appSource = fs.readFileSync(require.resolve("../app.js"), "utf8");
-  const saveStateSource = appSource.match(/async function saveState\(operation\) \{[\s\S]*?(?=\nasync function hydrateStateFromBackend)/)?.[0];
+  const saveStateSource = appSource.match(/async function saveState\(operation, data\) \{[\s\S]*?(?=\nasync function hydrateStateFromBackend)/)?.[0];
   assert.ok(saveStateSource, "saveState function must exist");
   let requestBody;
   const context = {
     API_BASE: "/api",
     state: { revision: 1 },
-    stateGeneration: 0,
-    saveQueue: Promise.resolve(true),
+    stateGeneration: 0,viewRequest:0,
+    snapshotFor:async()=>({revision:2}),app:{}, session:{userId:1}, saving:false,pendingWrite:null, requestKey:()=>"token", toast:()=>({remove(){}}),migrateState:s=>s,AbortSignal,
     structuredClone,
     fetch: async (_url, options) => {
       requestBody = JSON.parse(options.body);
-      return { status: 200, ok: true, json: async () => ({ revision: 2 }) };
+      return { status: 200, ok: true, json: async () => ({revision:2}) };
     },
   };
   vm.runInNewContext(`${saveStateSource}; this.saveState = saveState;`, context);
-  assert.equal(await context.saveState(operation), true);
-  assert.equal(requestBody.operation, operation);
+  assert.equal(await context.saveState("transactions",{transaction:{type:operation.toUpperCase()},items:[]}), true);
+  assert.equal(requestBody.transaction.type,operation.toUpperCase());
+  assert.equal(context.state.revision,2);
 }
 
 Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
@@ -69,18 +73,7 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
     [[1, 2], [2, 1]],
   );
 
-  const paginateStart = appSource.indexOf("function paginateRows");
-  assert.notEqual(paginateStart, -1, "paginateRows must exist");
-  const paginateEnd = appSource.indexOf("\nfunction ", paginateStart + 1);
-  vm.runInNewContext(`${appSource.slice(paginateStart, paginateEnd)}; this.paginate = paginateRows;`, context);
-  const page = context.paginate(Array.from({ length: 25 }, (_, index) => index + 1), 2, 9);
-  assert.deepEqual({ page: page.page, pageCount: page.pageCount, rows: Array.from(page.rows) }, {
-    page: 2,
-    pageCount: 3,
-    rows: Array.from({ length: 9 }, (_, index) => index + 10),
-  });
-  assert.equal(context.paginate([1, 2, 3], 99, 9).page, 1);
-  assert.match(appSource, /paginateRows\(rows, historyPage, 9\)/);
+  // Page size, ordering and boundaries are exercised against SQLite in p0.js.
   assert.match(appSource, /data-history-page=/);
   assert.match(appSource, /renderGroups\(hiddenGroups, groups\.length > 1\)/);
   assert.match(appSource, /rows\.slice\(0, 5\)/);
