@@ -1302,30 +1302,26 @@ function render() {
 function renderLogin() {
   app.innerHTML = `
     <main class="login-page">
-      <div class="login-orbit" aria-hidden="true"></div>
       <section class="login-panel">
-        <div class="brand" style="color: var(--text); margin-bottom: 18px;">
+        <div class="brand">
           <div class="brand-mark">CG</div>
           <div>
             <div class="brand-title">Cek Gudang Cafe</div>
-            <div class="brand-subtitle" style="color: var(--muted);">Login operasional stok</div>
+            <div class="brand-subtitle">Inventaris cafe</div>
           </div>
         </div>
-        <h1>Masuk ke sistem</h1>
-        <p>Gunakan akun admin atau staff untuk mulai mencatat stok gudang.</p>
-        <div class="login-signal" aria-hidden="true">
-          <span></span><span></span><span></span>
-        </div>
+        <h1>Masuk ke akun</h1>
+        <p>Gunakan akun yang diberikan oleh admin.</p>
         <form id="login-form" class="grid" style="margin-top: 18px;">
           <div class="field">
-            <label>Username</label>
-            <input name="username" autocomplete="username" required />
+            <label for="login-name">Nama pengguna</label>
+            <input id="login-name" name="username" autocomplete="username" autocapitalize="none" required />
           </div>
           <div class="field">
-            <label>Password</label>
-            <input name="password" type="password" autocomplete="current-password" required />
+            <label for="login-password">Kata sandi</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required />
           </div>
-          <button class="btn" type="submit">Login</button>
+          <button class="btn" type="submit">Masuk</button>
         </form>
       </section>
     </main>
@@ -2339,8 +2335,9 @@ function renderProductDetailModal(productId) {
             <h2 id="detail-modal-title">${escapeAttribute(product.name)}</h2>
             <p class="muted">${escapeAttribute(location ? location.name : "-")} - satuan ${escapeAttribute(product.unit)}</p>
           </div>
-          <button class="icon-btn" type="button" data-action="close-product-detail" aria-label="Tutup">x</button>
+          <button class="icon-btn" type="button" data-action="close-product-detail" aria-label="Tutup">×</button>
         </div>
+        <div class="detail-body" tabindex="0" aria-label="Stok dan aktivitas">
         <div class="detail-grid">
           <div class="detail-stat"><span>Stok saat ini</span><strong>${quantity} ${escapeAttribute(product.unit)}</strong></div>
           <div class="detail-stat"><span>Minimum stok</span><strong>${product.minStock} ${escapeAttribute(product.unit)}</strong></div>
@@ -2353,7 +2350,8 @@ function renderProductDetailModal(productId) {
             ${itemRows.length ? itemRows.map((row) => `<div><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span><strong>${row.item.quantity} ${escapeAttribute(product.unit)}</strong><small>${formatDate(row.trx.createdAt)}</small></div>`).join("") : emptyState("Belum ada aktivitas", "Riwayat produk ini akan muncul setelah transaksi pertama.")}
           </div>
         </div>
-        <div class="actions" style="margin-top: 14px;">
+        </div>
+        <div class="detail-actions">
           <button class="btn" data-route="inbound">Barang masuk</button>
           <button class="btn ghost" data-route="outbound">Barang keluar</button>
         </div>
