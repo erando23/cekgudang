@@ -345,3 +345,44 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
   .accounts article[data-id] .account-tools .btn:focus-visible {outline:2px solid var(--primary);outline-offset:-2px}
   .content .range-bar .local-date:not(:focus-within) span {font-size:15px}
 }
+
+@media(max-width:600px) {
+  .bottom-nav button {display:grid;grid-template-rows:33px auto;justify-items:center;align-items:center;gap:1px}
+  .bottom-nav button svg {align-self:center}
+  .bottom-nav button span {line-height:18px;align-self:start}
+  .daily .stock-time {margin-block:-8px;line-height:1.3}
+  .daily .stock-time button {border:none;padding-inline:6px}
+  .content .transaction-card .transaction-reference {border-top:1px dashed var(--border);padding-top:10px;margin-top:12px}
+  .content .range-bar {row-gap:12px}
+  .content .range-bar button {font-size:14px}
+  #purchase-add .purchase-workspace .purchase-card-head:has(.purchase-head-actions) {display:block;padding-top:10px}
+  #purchase-add .purchase-head-actions {justify-content:flex-start;gap:22px}
+  #purchase-add .purchase-head-actions .btn {font-size:14px;font-weight:550}
+  #purchase-add .purchase-card-head .badge {margin-left:8px;vertical-align:middle}
+  .accounts article[data-id] .account-tools {display:grid;grid-template-columns:1fr 1fr;column-gap:12px;padding-top:5px}
+  .accounts article[data-id] .account-tools .btn {font-size:14px;display:flex;justify-content:center;align-items:center;border-radius:10px}
+  .accounts article[data-id] .account-tools .btn.danger {background:color-mix(in srgb,var(--danger) 6%,var(--card));color:var(--danger)}
+  .accounts article[data-id] {padding-bottom:12px}
+  .accounts article[data-id] .account-tools .btn[data-action=revoke] {color:var(--text)}
+  .content #outbound-add {gap:16px}
+  #outbound-add .form-grid:first-child {gap:10px}
+  #outbound-add .field select,#outbound-add .field input,#login-form input {border:1px solid color-mix(in srgb,var(--muted) 58%,var(--input))}
+  .content[data-page=inbound] .panel > .muted,.content #inbound-add .muted {font-size:15px;color:var(--text)}
+  .content .panel:has([data-action^=submit-]:disabled) .actions {gap:16px}
+  .content .panel:has([data-action^=submit-]:disabled) .actions .ghost {font-weight:500;padding-inline:8px}
+  [data-page=master] .data-panel > .table-wrap tr:has(.table-actions) {grid-template-columns:minmax(0,1fr) minmax(152px,1fr)}
+  [data-page=master] .table-actions {gap:8px}
+  [data-page=master] .table-actions .danger {margin-left:4px}
+}
+@media(max-width:359px){
+  [data-page=master] .data-panel > .table-wrap tr:has(.table-actions) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-page=master] .data-panel tr:has(.product-link) td:has(.table-actions) {grid-column:1/-1;grid-row:auto}
+  [data-page=master] .data-panel tr:has(.product-link) td:nth-child(5):not(:last-child):not(:has(.badge)) {grid-column:2;grid-row:3}
+  .content .range-bar button {font-size:13px}
+}
+@media(max-width:600px) {
+  .daily .stock-time button {grid-row:1}
+  .daily .stock-time {margin-block:-6px}
+  .content .range-bar button {line-height:1.25}
+  .accounts article[data-id] b.disabled {background:color-mix(in srgb,var(--danger) 7%,var(--card))}
+}

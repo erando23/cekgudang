@@ -3,7 +3,7 @@ function syncLabel() {
   return (route==="purchase"?"Belanja":route==="history"?"Riwayat":"Stok")+" disinkronkan "+time+" WIB";
 }
 function stockTime() {
-  const latest=state.dashboard?.transactions?.at(-1);
+  const latest=route==="dashboard" ? null : state.dashboard?.transactions?.at(-1);
   return `<div class="stock-time">
     <span>${syncLabel()}</span>
     ${latest ? `<span>Transaksi terakhir ${formatDate(latest.createdAt)}</span>` : ""}

@@ -172,7 +172,7 @@ function renderLogin() {
           <div class="brand-mark">CG</div>
           <div>
             <div class="brand-title">Cek Gudang Cafe</div>
-            <div class="brand-subtitle">Inventaris cafe</div>
+            <div class="brand-subtitle">Manajemen stok</div>
           </div>
         </div>
         <h1>Masuk ke akun</h1>

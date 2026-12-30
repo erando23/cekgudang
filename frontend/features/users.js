@@ -42,7 +42,7 @@ function bindUsers(root) {
           <div class="muted">@${esc(u.username)} · ${roleLabel(u.role)}</div></div>
         <b class="${u.active ? "enabled" : "disabled"}">${u.active ? "Aktif" : "Nonaktif"}</b>
         <div class="account-tools">${["edit","password",...(u.active ? ["revoke","deactivate"] : ["activate"])].map(action =>
-          `<button class="btn small ${action === "deactivate" ? "danger" : "secondary"}" data-action="${action}" aria-label="${actions[action]}" title="${actions[action]}">${({edit:"Edit",password:"Reset sandi",revoke:"Akhiri sesi"})[action] || actions[action]}</button>`).join("")}</div>
+          `<button class="btn small ${action === "deactivate" ? "danger" : "secondary"}" data-action="${action}" aria-label="${actions[action]}" title="${actions[action]}">${({edit:"Edit akun",password:"Reset sandi",revoke:"Akhiri semua sesi"})[action] || actions[action]}</button>`).join("")}</div>
       </article>`).join("")}`;
   }
 

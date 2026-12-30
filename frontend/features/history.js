@@ -98,7 +98,7 @@ function renderTransactionCard(trx) {
         <span>${user ? escapeAttribute(user.name) : "-"}</span>
         <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
       </div>
-      <div class="transaction-reference">ID ${escapeAttribute(trx.id)}</div>
+      <div class="transaction-reference">ID · ${escapeAttribute(trx.id)}</div>
     </article>
   `;
 }
