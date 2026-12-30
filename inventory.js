@@ -4,6 +4,19 @@ const stockSQL = "SELECT product_id AS productId,location_id AS locationId,quant
 const locationsSQL = "SELECT id,name,type FROM locations ORDER BY id";
 
 const indexStatements = [
+    "CREATE TABLE IF NOT EXISTS sync_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS line_snapshots (line_id INTEGER PRIMARY KEY REFERENCES transaction_items(id) ON DELETE CASCADE, product_name TEXT, unit TEXT, location_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS stock_reasons (transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, reason TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS product_events (id INTEGER PRIMARY KEY,actor INTEGER,product_id INTEGER,operation TEXT,details TEXT,created_at TEXT)",
+    "CREATE INDEX IF NOT EXISTS bills_period ON purchase_records(date,created_at,id)",
+    "CREATE INDEX IF NOT EXISTS bills_user_period ON purchase_records(user_id,date,created_at,id)",
+    "CREATE INDEX IF NOT EXISTS bills_recent ON purchase_records(created_at,id)",
+    "CREATE INDEX IF NOT EXISTS bills_product_price ON purchase_items(product_id,id DESC) WHERE unit_price>0",
+    `CREATE TRIGGER IF NOT EXISTS remember_line AFTER INSERT ON transaction_items BEGIN
+       INSERT INTO line_snapshots(line_id,product_name,unit,location_name)
+       SELECT NEW.id,p.name,p.unit,l.name FROM products p LEFT JOIN locations l ON l.id=NEW.location_id WHERE p.id=NEW.product_id;
+     END`,
+    "CREATE INDEX IF NOT EXISTS tx_kind_date ON transactions(type,created_at,id)",
     "CREATE INDEX IF NOT EXISTS tx_recent ON transactions(created_at,id)",
     "CREATE INDEX IF NOT EXISTS tx_kind ON transactions(type)",
     "CREATE INDEX IF NOT EXISTS lines_tx ON transaction_items(transaction_id)",
@@ -21,7 +34,7 @@ async function indexes(db) {
 async function upgradeExisting(db) {
   const required = ["user_events","user_events_action","receipts",
     ...indexStatements.map(sql=>sql.split(" ")[5])];
-  const schema = await db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','index')");
+  const schema = await db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','index','trigger')");
   const names = new Set(schema.rows.map(row=>row.name));
   if (required.every(name=>names.has(name))) return;
   const tx = await db.transaction("write");
@@ -52,18 +65,33 @@ function purchaseFilter(user) {
   return user.role==="ADMIN" ? "1" : user.role==="AKUNTAN" ? "r.user_id="+Number(user.id) : "0";
 }
 
-async function stocks(db,user) {
-  const queries = [revisionSQL,"SELECT id,name,username,role FROM users ORDER BY id",locationsSQL,
+const versionSQL="SELECT domain,version FROM sync_versions";
+const versions=result=>Object.fromEntries(result.rows.map(row=>[row.domain,row.version]));
+async function revision(db) {
+  const result=await db.execute("SELECT value,domain,version FROM app_meta LEFT JOIN sync_versions ON 1 WHERE key='state_revision'");
+  return {revision:result.rows[0].value,versions:versions({rows:result.rows.filter(r=>r.domain)})};
+}
+function priceSQL(user){
+  return "SELECT i.product_id productId,i.unit_price unitPrice,r.date,"+
+    "max(r.created_at||printf('%020d',i.id)) stamp FROM purchase_items i "+
+    "JOIN purchase_records r ON r.id=i.purchase_id JOIN products p ON p.id=i.product_id AND p.unit=i.unit "+
+    "WHERE i.product_id IS NOT NULL AND i.unit_price>0 AND r.type='PURCHASE' AND "+purchaseFilter(user)+" GROUP BY i.product_id";
+}
+function priceMap(result){
+  return Object.fromEntries((result?.rows||[]).map(p=>[p.productId,{item:{unitPrice:p.unitPrice},record:{date:p.date}}]));
+}
+async function prices(db,user){
+  const [rev,result]=await db.batch([revisionSQL,priceSQL(user)],"read");
+  return {revision:rev.rows[0].value,prices:priceMap(result)};
+}
+async function stocks(db,user,skipPrices=false) {
+  const queries = [revisionSQL,versionSQL,"SELECT id,name,username,role FROM users ORDER BY id",locationsSQL,
     productsSQL+" ORDER BY id",stockSQL+" ORDER BY product_id,location_id"];
-  if (user.role!=="STAFF") queries.push(
-    "SELECT productId,unitPrice,date FROM (SELECT i.product_id productId,i.unit_price unitPrice,r.date,"+
-    "ROW_NUMBER() OVER (PARTITION BY i.product_id ORDER BY r.created_at DESC,i.id DESC) rn "+
-    "FROM purchase_items i JOIN purchase_records r ON r.id=i.purchase_id WHERE i.product_id IS NOT NULL "+
-    "AND i.unit_price>0 AND r.type='PURCHASE' AND "+purchaseFilter(user)+") WHERE rn=1");
-  const [rev,users,locations,products,quantities,prices] = await db.batch(queries,"read");
-  return {revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
+  if (!skipPrices && user.role!=="STAFF") queries.push(priceSQL(user));
+  const [rev,domains,users,locations,products,quantities,prices] = await db.batch(queries,"read");
+  return {versions:versions(domains),revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
     products:products.rows.map(p=>({...p,active:Boolean(p.active)})),productStocks:quantities.rows,
-    prices:Object.fromEntries((prices?.rows||[]).map(p=>[p.productId,{item:{unitPrice:p.unitPrice},record:{date:p.date}}]))};
+    prices:priceMap(prices)};
 }
 
 async function purchases(db,user) {
@@ -107,16 +135,20 @@ async function history(db,params,dashboard=false) {
     from+=(product||bounded?" AND":" WHERE")+" t.type=?";
     args.push(kind);
   }
-  const selection = "SELECT t.id"+(product?",line.id lineId":"")+from+
+  // Use the timestamp index for early pages of busy products. Avoid sorting the entire join.
+  const ordered=product && page<=10 ? from.replace(" JOIN transaction_items"," CROSS JOIN transaction_items"):from;
+  const countFrom=product && !bounded && !kind && params.get("period")!=="month" ?
+    " FROM transaction_items WHERE product_id=?":from;
+  const selection = "SELECT t.id"+(product?",line.id lineId":"")+ordered+
     " ORDER BY t.created_at DESC,t.id DESC"+(product?",line.id DESC":"")+" LIMIT ? OFFSET ?";
   const [rev,count,rows,daily]=await db.batch([revisionSQL,
     dashboard
       ? "SELECT 'INBOUND' type,count(*) n FROM transactions WHERE type='INBOUND' UNION ALL SELECT 'OUTBOUND',count(*) FROM transactions WHERE type='OUTBOUND'"
-      : {sql:"SELECT count(*) n"+from,args},
-    {sql:"WITH selected AS ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
-      "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity "+
+      : {sql:"SELECT count(*) n"+countFrom,args},
+    {sql:"WITH selected AS MATERIALIZED ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
+      "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity,h.product_name productName,h.unit historicalUnit,h.location_name historicalLocation,sr.reason "+
       "FROM selected s JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
-      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
+      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
     ...(dashboard && bounded ? [{sql:"SELECT type,count(*) n FROM transactions WHERE created_at>=? AND created_at<? GROUP BY type",args:[start,end]}] : [])
   ],"read");
   if (!dashboard && page>1 && !rows.rows.length) {
@@ -129,9 +161,9 @@ async function history(db,params,dashboard=false) {
   }
   const counts=Object.fromEntries(count.rows.map(r=>[r.type,r.n]));
   const transactions=new Map(),transactionItems=[];
-  for(const {itemId,productId,locationId,quantity,...tx} of rows.rows){
+  for(const {itemId,productId,locationId,quantity,productName,historicalUnit,historicalLocation,...tx} of rows.rows){
     transactions.set(tx.id,tx);
-    if(itemId!=null) transactionItems.push({id:itemId,transactionId:tx.id,productId,locationId,quantity});
+    if(itemId!=null) transactionItems.push({id:itemId,transactionId:tx.id,productId,locationId,quantity,productName,historicalUnit,historicalLocation});
   }
   const inboundCount=counts.INBOUND||0,outboundCount=counts.OUTBOUND||0;
   const dayCounts=Object.fromEntries((daily?.rows||[]).map(r=>[r.type,r.n]));
@@ -153,10 +185,13 @@ async function context(tx,input) {
     queries.push({sql:productsSQL+" WHERE id"+filter,args},
       {sql:movement?stockSQL+" WHERE product_id"+filter:"SELECT 0 WHERE 0",args:movement?args:[]},
       {sql:"SELECT id FROM "+(movement?"transactions":"purchase_records")+" WHERE id=?",args:[String(input.transaction?.id??input.record?.id??"")]});
-  } else queries.push(productsSQL);
+  } else {
+    queries.push(productsSQL);
+    if (Number.isSafeInteger(input.product?.id)) queries.push({sql:stockSQL+" WHERE product_id=?",args:[input.product.id]});
+  }
   const [rev,locations,products,stock,existing]=await tx.batch(queries);
   return {revision:rev.rows[0].value,locations:locations.rows,products:products.rows.map(p=>({...p,active:Boolean(p.active)})),
     productStocks:stock?.rows||[],transactions:existing?.rows||[],purchaseRecords:existing?.rows||[]};
 }
 
-module.exports={indexes,upgradeExisting,stocks,history,purchases,context};
+module.exports={prices,revision,indexes,upgradeExisting,stocks,history,purchases,context};

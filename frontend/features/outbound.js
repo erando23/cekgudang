@@ -95,7 +95,7 @@ function bindOutbound() {
       return toast("Stok lokasi tidak cukup untuk barang tersebut.");
     }
     delete draftFields["outbound-add"];
-    outboundCart.push({
+    outboundCart.push({unit:product.unit,
       productId,
       sourceId,
       destId,

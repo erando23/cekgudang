@@ -1,4 +1,25 @@
 /* Final layout adjustments after responsive rules. */
+.product-link, .table-actions button, .opname summary, [data-bill] summary {min-height:44px;min-width:44px}
+.table-actions button {width:auto}
+.product-link {padding-block:8px}
+.opname summary, [data-bill] summary {cursor:pointer;color:var(--accent-text);padding-block:12px;font-weight:650}
+.purchase-card, .purchase-record-list, .purchase-card > *, .merge-choice, [data-bill-summary] {min-width:0;overflow-wrap:anywhere}
+.confirm-box p {white-space:pre-line;overflow-wrap:anywhere}
+.confirm-box {max-height:88dvh;overflow:auto}
+.dialog-notice.toast {position:sticky;top:0;inset-inline:auto;bottom:auto;margin:0 0 10px;max-width:100%;box-shadow:none;overflow-wrap:anywhere}
+.merge-choice,.opname,.editor #conversion:not([hidden]) {padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-secondary)}
+.editor :is(.merge-choice,.opname,#conversion) :is(input,select) {width:100%;min-height:44px;display:block;margin-block:6px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);padding:8px}
+.editor :is(input,select), .purchase-input-form input {scroll-margin-block:90px 140px}
+[data-page=history] th {position:sticky;top:0;z-index:1;background:var(--card)}
+[data-page=history] .table-wrap {max-height:65dvh}
+@media(max-width:720px){
+  .editor .modal {max-height:92dvh;overscroll-behavior:contain}
+  .editor input,.purchase-input-form input,#history-search {font-size:16px}
+  .history-pagination {flex-wrap:wrap}
+  .purchase-record-list {grid-template-columns:minmax(0,1fr)}
+  .purchase-history-panel {scroll-margin-top:70px}
+}
+
 @media(min-width:721px) {
   .stock-metric:nth-child(n+4) {border-top:1px solid var(--border)}
   .stock-metric:nth-child(4) {border-left:0}

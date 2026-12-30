@@ -78,8 +78,6 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
   // Page size, ordering and boundaries are exercised against SQLite in p0.js.
   assert.match(appSource, /data-history-page=/);
   assert.match(appSource, /renderGroups\(hiddenGroups, groups\.length > 1\)/);
-  assert.match(appSource, /rows\.slice\(0, 5\)/);
-  assert.match(appSource, /rows\.slice\(5\)/);
   const stylesSource = require("../assets")["styles.css"];
   assert.match(stylesSource, /transaction-card-items > div/);
 

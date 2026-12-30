@@ -21,6 +21,7 @@ function cartIssue(type) {
     if ((type!=="purchase" || i.productId) && (!p || p.active===false ||
         (type!=="purchase" && p.locationId!==(i.sourceId || i.locationId))))
       return "Barang atau lokasinya berubah. Hapus dan pilih ulang barang.";
+    if (p && i.unit && i.unit!==p.unit) return "Satuan barang berubah. Hapus item dan masukkan kembali.";
     if (type==="outbound" && available(i.productId,i.sourceId)<0)
       return "Stok "+p.name+" tidak cukup. Tersedia "+stockFor(i.productId,i.sourceId)+" "+p.unit+".";
   }
@@ -88,7 +89,7 @@ function restoreTabDrafts() {
     }
     if (d.pendingWrite) {
       const command=JSON.parse(d.pendingWrite.json);
-      if (!["transactions","purchase","product-create","product-update","product-deactivate","import"].includes(command.operation)
+      if (!["transactions","purchase","product-create","product-update","product-deactivate","product-activate","product-adjust","import"].includes(command.operation)
           || command.userId!==session.userId || !/^[a-f0-9]{32}$/.test(command.requestId)) throw Error();
     }
     if (!d.draftFields || typeof d.draftFields!=="object" ||
@@ -119,6 +120,7 @@ function bindDraftFields() {
     }
     if (form.productSearch) form.productSearch.dispatchEvent(new Event("input"));
     if (form.itemName) {
+      form.note.dispatchEvent(new Event("input",{bubbles:true}));
       updatePurchaseUnitLock(form);
       form.unitPrice.value=fields.unitPrice ?? "";
       updatePurchasePriceInput(form);

@@ -15,6 +15,13 @@ const server = require("../server");
 async function run(){
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const url = "http://127.0.0.1:"+server.address().port;
+  if (process.argv.includes("--integration")) {
+    const child=require("node:child_process").spawn(process.execPath,[require.resolve("./security.test.js"),"--integration"],{
+      stdio:"inherit",env:{...process.env,TEST_BASE_URL:url,TEST_ADMIN_PASSWORD:"erando23",TEST_STAFF_PASSWORD:"lusi1357"}
+    });
+    assert.equal(await new Promise(resolve=>child.once("exit",resolve)),0);
+    return;
+  }
   async function api(cookie,route,data,status=200){
     const res = await fetch(url+"/api/"+route,{headers:{cookie,"Content-Type":"application/json"},method:data?"POST":"GET",body:JSON.stringify(data)});
     const body = await res.json();
@@ -71,17 +78,22 @@ async function run(){
   assert.equal((await api(finance,"purchases")).purchaseItems[0].subtotal,246);
   assert.equal((await api(admin,"purchases")).purchaseRecords.length,2);
   const conflict=await api(staff,"transactions",{...inbound,requestId:crypto.randomUUID()},409);
-  assert.deepEqual(conflict.state.purchaseRecords,[]);
-  assert.deepEqual(conflict.state.purchaseItems,[]);
+  assert.equal(conflict.revision,revision);
+  assert.equal(conflict.state,undefined);
   assert.deepEqual(await stock(),[4,6]);
   await api(admin,"products",command("product-update",{product:{...a,locationId:3}}));
   revision++;
   await api(staff,"transactions",move("INBOUND"),403);
+  await api(admin,"products",command("product-deactivate",{product:b}),403);
+  await api(admin,"products",command("product-adjust",{product:{id:b.id,quantity:0},reason:"Uji opname"}));
+  revision++;
   await api(admin,"products",command("product-deactivate",{product:b}));
   revision++;
   assert.equal((await state()).products.at(-1).active,false);
   const reserved=await api(admin,"products",command("product-create",{product:b}),403);
   assert.match(reserved.error,/nonaktif/);
+  await api(admin,"products",command("product-activate",{product:{id:b.id}}));
+  revision++;
   const race=await Promise.all([admin,staff].map((cookie,i)=>fetch(url+"/api/products",{method:"POST",headers:{cookie},body:JSON.stringify(command("product-create",{product:{...product,name:"Race "+i}},i?3:1))})));
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   assert.equal((await state()).revision,++revision);
@@ -89,9 +101,8 @@ async function run(){
   assert.equal(stocks.revision,revision);
   assert.equal(stocks.transactions?.length||0,0);
   const patch=await fetch(url+"/api/products/"+a.id,{method:"PATCH",headers:{cookie:admin},body:JSON.stringify(command("product-update",{product:{...a,locationId:3,unit:"gram"}}))});
-  assert.equal(patch.status,200);
-  assert.deepEqual(await patch.json(),{revision:++revision});
-  assert.equal((await api(admin,"stocks")).products.find(p=>p.id===a.id).unit,"gram");
+  assert.equal(patch.status,403);
+  assert.equal((await api(admin,"stocks")).products.find(p=>p.id===a.id).unit,"kg");
   const second=await api(admin,"users",{name:"Beta",username:"beta",role:"STAFF",password:"Beta-password-123"});
   const staff2=await api("","login",{username:"beta",password:"Beta-password-123"});
   const last=(id)=>command("transactions",{transaction:{type:"OUTBOUND",id:crypto.randomUUID(),sourceLocationId:3,destLocationId:5},items:[{productId:a.id,locationId:3,quantity:4}]},id);
@@ -101,8 +112,8 @@ async function run(){
   await api(staff,"transactions",last(3),403);
   await api(staff,"transactions",{...last(3),revision:null},403);
   await api(admin,"transactions",last(3),403);
-  assert.deepEqual(await stock(),[0,6]);
-  assert.equal((await api(staff,"dashboard")).outboundCount,2);
+  assert.deepEqual(await stock(),[0,0]);
+  assert.equal((await api(staff,"dashboard")).outboundCount,3);
   await api(staff,"purchases",undefined,403);
   assert.equal((await api(finance,"purchases")).purchaseRecords.length,1);
   assert.equal((await api(staff,"stocks")).prices[a.id],undefined);
@@ -143,7 +154,7 @@ async function run(){
   assert.ok(incoming.transactions.every(t=>t.type==="INBOUND"));
   const fixture=require("@libsql/client").createClient({url:"file:p0.db"});
   try {
-    for(const size of [1000,25000]){
+    for(const size of (process.argv.includes("--load")?[100000]:[1000,25000])){
       const previous=(await api(admin,"dashboard"));
       const start=previous.inboundCount+previous.outboundCount;
       await fixture.batch([
@@ -184,6 +195,31 @@ async function run(){
       assert.deepEqual(await api(staff,"transactions",movement),{revision:++revision});
       console.log(size,"stock write ms",(performance.now()-writeStart).toFixed(1));
     }
+    if(process.argv.includes("--load")){
+      await fixture.batch([
+        "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10000) INSERT INTO purchase_records(id,outlet_location_id,user_id,date,note,type,created_at) SELECT printf('load-%05d',n),5,1,'2026-04-05','Contoh','PURCHASE','2026-04-05T04:00:00.000Z' FROM seq",
+        "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit,unit_price,subtotal) SELECT id,1,2,'tray',4000,8000 FROM purchase_records WHERE id LIKE 'load-%'"
+      ],"write");
+      const query="purchases?mode=dashboard&date=2026-04-05&month=2026-04&period=month&page=";
+      const t=performance.now();
+      const report=await api(admin,query+1);
+      console.log("10000 bills ms",Math.round(performance.now()-t),"bytes",Buffer.byteLength(JSON.stringify(report)));
+      assert.equal(report.billing.total,10000);
+      assert.equal(report.analytics.day[0].total,80000000);
+      assert.equal(report.analytics.month[0].records,10000);
+      assert.equal(report.analytics.top[0].total,80000000);
+      assert.equal(report.purchaseRecords.length,9);
+      assert.ok(JSON.stringify(report).length<10000);
+      assert.equal((await api(admin,query+999999)).purchaseRecords.length,1);
+      assert.equal((await api(finance,query+1)).billing.total,0);
+      assert.equal((await api(admin,query+"1&q=load-00001")).billing.total,1);
+      assert.equal((await api(admin,query+"1&outlet=6")).billing.total,0);
+      assert.equal((await api(finance,"purchases?detail=load-00001")).items.length,0);
+      assert.equal((await api(admin,"purchases?detail=load-00001")).items.length,1);
+      assert.equal((await api(admin,"prices")).prices[1].item.unitPrice,4000);
+      const plan=await fixture.execute("EXPLAIN QUERY PLAN SELECT * FROM purchase_records WHERE user_id=1 AND date='2026-04-05' ORDER BY created_at DESC,id DESC LIMIT 9");
+      console.log("Query plan",plan.rows.map(r=>r.detail));
+    }
   } finally {fixture.close()}
   console.log("API passed",revision);
   if(process.argv.includes("--ui") || process.argv.includes("--live")) {
@@ -218,7 +254,7 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
         const res=await fetch(local+u.pathname+u.search,{headers:{cookie},redirect:"error"});
         return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
       }
-      if(!["/","/app.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
+      if(!["/","/app.js","/policy.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
       return route.continue();
     });
     await page.goto(base);
@@ -306,16 +342,16 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
       await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
     }
-    await page.evaluate(()=>{purchaseMode="dashboard";render()});
+    await page.evaluate(()=>{purchaseMode="dashboard";purchaseFilterDate="2026-01-02";return loadBills()});
     const search=page.locator("[name=recordSearch]");
-    await search.fill("Telur");
-    await page.waitForTimeout(350);
+    await search.fill("Beras");
+    await page.waitForTimeout(550);
     assert.ok(await search.evaluate(el=>el===document.activeElement && el.selectionStart===5));
     const count=await page.evaluate(()=>state.purchaseRecords.length);
     await otherPurchase();
     await page.evaluate(()=>syncStock());
     assert.equal(await page.evaluate(()=>state.purchaseRecords.length),count+1);
-    assert.equal(await search.inputValue(),"Telur");
+    assert.equal(await search.inputValue(),"Beras");
     cookie=finance;
     await page.reload();
     await input.waitFor();
@@ -385,7 +421,7 @@ async function browserTest(url,cookie){
       await page.locator('[data-history-page="2"]').click();
       await page.waitForFunction(()=>historyPage===2);
       await page.locator('[data-history-tab="item"]').click();
-      await page.locator("#item-history-product").selectOption("1");
+      await page.locator("#history-search").fill(await page.evaluate(()=>historyLabel(productById(1))));
       await page.waitForFunction(()=>itemHistoryProductId==="1");
       await page.locator('[data-history-page="2"]').click();
       await page.waitForFunction(()=>historyPage===2 && historyTab==="item");
@@ -440,7 +476,7 @@ async function browserTest(url,cookie){
         await page.route("**/api/transactions",async route=>{await route.fetch();await route.abort()},{times:2});
         await submit.click();
         await page.locator('.confirm-box [value=ok]').click();
-        await page.waitForFunction(()=>!saving);
+        await page.waitForFunction(()=>!saving && pendingWrite && !history.state?.modal && document.querySelector("#recover"));
         assert.equal(await page.evaluate(t=>t==="inbound"?inboundCart.length:outboundCart.length,type),1);
         if(type==="inbound"){
           await page.reload();
@@ -461,11 +497,16 @@ async function browserTest(url,cookie){
           productId:null,freeName:n,name:n,quantity:2,unit:n,unitPrice:500,subtotal:1000}];
         render();
       },label);
+      await page.locator('#purchase-add [name=note]').fill(label);
+      await page.locator('#purchase-add [name=outletLocationId]').selectOption("6");
+      await page.locator('#purchase-add [name=date]').fill("2026-02-12");
       await page.route("**/api/purchases",async r=>{await r.fetch();await r.abort()},{times:1});
       await page.locator('[data-action="submit-purchase"]').click();
       await page.locator('.confirm-box [value=ok]').click();
       await page.waitForFunction(()=>!saving && purchaseCart.length===0);
-      assert.equal(await page.evaluate(n=>state.purchaseRecords.filter(r=>r.note===n).length,label),1);
+      assert.equal(await page.evaluate(n=>state.purchaseRecords.filter(r=>r.note===n && r.date==="2026-02-12" && r.outletLocationId===6).length,label),1);
+      await page.locator("details[data-bill] summary").first().click();
+      await page.locator("details[data-bill] .transaction-card-items strong").first().waitFor();
       assert.equal(await page.locator("[data-probe]").count(),0);
       await page.getByText(label,{exact:true}).first().waitFor();
       await page.evaluate(()=>setRoute("master"));

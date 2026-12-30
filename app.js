@@ -1,7 +1,5 @@
 function todayInputValue() {
-  const date = new Date();
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 10);
+  return new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 }
 
 function trxId() {
@@ -17,13 +15,13 @@ function purchaseId() {
 
 function formatDate(value) {
   return new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
+    timeZone:"Asia/Jakarta",dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
 }
 
 function formatShortDate(value) {
-  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(value));
+  return new Intl.DateTimeFormat("id-ID", { timeZone:"Asia/Jakarta",dateStyle: "medium" }).format(new Date(value));
 }
 
 function formatCurrency(value) {
@@ -499,12 +497,13 @@ function transactionText(trxIdValue) {
     `ID: ${trx.id}`,
     `Tanggal: ${formatDate(trx.createdAt)}`,
   ];
+  if (trx.reason) lines.push("Opname: "+trx.reason);
   if (dest) lines.push(`Tujuan: ${dest.name}`);
   lines.push(`Dicatat oleh: ${user ? user.name : "-"}`, "", "Daftar Barang:");
   groups.forEach(([locationId, items]) => {
-    lines.push("", `${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${locationById(locationId)?.name || "-"}`);
+    lines.push("", `${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${items[0]?.historicalLocation || locationById(locationId)?.name || "-"}`);
     items.forEach((item, index) => {
-      const product = productById(item.productId);
+      const product = historicalProduct(item);
       lines.push(
         `${index + 1}. ${product.name} - ${item.quantity} ${product.unit}`,
       );
@@ -572,7 +571,10 @@ document.body.append(backTop);
 window.addEventListener("scroll",()=>{backTop.hidden=!session || window.scrollY<window.innerHeight;},{passive:true});
 window.addEventListener("offline",()=>updateNetwork(false));
 window.addEventListener("online",()=>pendingWrite?recoverPending():syncStock());
-document.addEventListener("visibilitychange",syncStock);
-if (API_BASE) setInterval(syncStock,20000);
-if (API_BASE) hydrateStateFromBackend();
-else render();
+let policy;
+import("./policy.js").then(async module=>{
+  policy=module;
+  if (!API_BASE) return render();
+  await hydrateStateFromBackend();
+  scheduleSync();
+}).catch(()=>{app.textContent="Gagal memuat aplikasi. Muat ulang halaman."});

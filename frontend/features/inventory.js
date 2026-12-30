@@ -97,7 +97,7 @@ function renderWarehouse() {
 
 function masterVisibleProducts() {
   const query = masterSearchQuery.trim().toLowerCase();
-  return activeProducts().filter((product) => {
+  return state.products.filter(product=>masterLowOnly==="archived"?!product.active:product.active).filter((product) => {
     const locationName = productLocation(product.id)?.name || "";
     const matchesSearch = query
       ? `${product.name} ${locationName}`.toLowerCase().includes(query)
@@ -202,7 +202,7 @@ function renderProductDetailModal(productId) {
         <div class="panel inner-panel">
           <h3 class="section-title">Aktivitas terbaru</h3>
           <div class="detail-activity">
-            ${itemRows.length ? itemRows.map((row) => `<div><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span><strong>${row.item.quantity} ${escapeAttribute(product.unit)}</strong><small>${formatDate(row.trx.createdAt)}</small></div>`).join("") : emptyState("Belum ada aktivitas", "Riwayat produk ini akan muncul setelah transaksi pertama.")}
+            ${itemRows.length ? itemRows.map((row) => `<div><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span><strong>${row.item.quantity} ${escapeAttribute(historicalProduct(row.item).unit)}</strong><small>${formatDate(row.trx.createdAt)}</small></div>`).join("") : emptyState("Belum ada aktivitas", "Riwayat produk ini akan muncul setelah transaksi pertama.")}
           </div>
         </div>
         </div>
@@ -250,6 +250,16 @@ function renderProductModal() {
             <label>Lokasi penyimpanan</label>
             <select name="locationId">${optionHtml(storageLocations(), editingProduct ? editingProduct.locationId : "")}</select>
           </div>
+          ${editingProduct?`<div id="conversion" hidden>
+            <label>Jumlah satuan baru per 1 ${escapeAttribute(editingProduct.unit)}<input type="number" step="any" name="factor" min="0"></label>
+            <label>Alasan konversi<input name="reason" maxlength="300"></label>
+            <small>Periksa ulang minimum stok dalam satuan baru.</small>
+          </div>
+          <details class="opname"><summary>Sesuaikan stok fisik</summary>
+            <label>Hasil hitung (${escapeAttribute(editingProduct.unit)})<input name="physical" type="number" min="0" step="1"></label>
+            <label>Alasan selisih<input name="adjustReason" maxlength="300"></label>
+            <button class="btn secondary" type="button" data-adjust>Catat penyesuaian</button>
+          </details>`:""}
           ${isAdmin() ? "" : `<p class="muted">Untuk Staff, minimum stok otomatis 0 dan dapat dirapikan Admin nanti.</p>`}
           <div class="actions">
             <button class="btn" type="submit">${submitLabel}</button>
@@ -339,8 +349,8 @@ function renderProductRow(product) {
       <td>${product.minStock} ${escapeAttribute(product.unit)}</td>
       <td>${escapeAttribute(location ? location.name : "-")}</td>
       ${isAdmin() ? `<td>${lastPurchase ? `<strong>${formatCurrency(lastPurchase.item.unitPrice)}</strong><div class="muted">${formatShortDate(lastPurchase.record.date)}</div>` : `<span class="muted">-</span>`}</td>` : ""}
-      <td><span class="badge ${quantity===0 ? "danger" : low ? "warn" : ""}">${quantity===0 ? "Habis" : low ? "Menipis" : "Aman"}</span></td>
-      ${isAdmin() ? `<td><div class="table-actions"><button class="icon-btn soft" title="Detail" data-detail-product="${product.id}">${icons.eye}</button><button class="icon-btn soft" title="Edit" data-edit-product="${product.id}">${icons.edit}</button><button class="icon-btn danger" title="Nonaktifkan" data-delete-product="${product.id}">${icons.trash}</button></div></td>` : ""}
+      <td><span class="badge ${quantity===0 ? "danger" : low ? "warn" : ""}">${!product.active?"Arsip":quantity===0 ? "Habis" : low ? "Menipis" : "Aman"}</span></td>
+      ${isAdmin() ? `<td><div class="table-actions">${!product.active?`<button class="btn secondary" data-activate="${product.id}">Aktifkan</button>`:`<button class="icon-btn soft" title="Detail" data-detail-product="${product.id}">${icons.eye}</button><button class="icon-btn soft" title="Edit" data-edit-product="${product.id}">${icons.edit}</button><button class="icon-btn danger" title="Nonaktifkan" data-delete-product="${product.id}">${icons.trash}</button>`}</div></td>` : ""}
     </tr>
   `;
 }
@@ -350,6 +360,7 @@ function bindStockRows(panel) {
     const button=event.target.closest("button");
     if (!button) return;
     if (button.dataset.detailProduct) openProductDetail(Number(button.dataset.detailProduct));
+    if (button.dataset.activate) restoreProduct(Number(button.dataset.activate));
     if (button.dataset.deleteProduct) deleteProduct(Number(button.dataset.deleteProduct));
     if (button.dataset.editProduct) {
       masterEditingProductId=Number(button.dataset.editProduct);
@@ -362,10 +373,15 @@ function bindStockRows(panel) {
 function bindMaster() {
   const productForm = document.getElementById("product-form");
   if (productForm) {
+    if(masterEditingProductId){
+      productForm.base={...productById(masterEditingProductId)};
+      productForm.elements.unit.oninput=()=>{productForm.querySelector("#conversion").hidden=productForm.elements.unit.value.trim()===productForm.base.unit};
+      productForm.querySelector("[data-adjust]").onclick=()=>adjustStock(productForm);
+    }
     productForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
-      saveProduct({
+      saveProduct({base:productForm.base,factor:Number(form.get("factor")),reason:form.get("reason"),
         id: masterEditingProductId,
         name: form.get("name"),
         unit: form.get("unit"),
@@ -445,7 +461,12 @@ async function saveProduct(input) {
     if (!isAdmin()) return toast("Hanya Admin yang bisa mengedit barang.");
     const product = productById(input.id);
     if (!product) return toast("Barang tidak ditemukan.");
-    if (!(await saveState("product-update",{product:{id:input.id,name,unit,minStock,locationId}}))) return;
+    if (unit!==input.base.unit) {
+      const converted=totalStock(input.id)*input.factor;
+      if (!input.reason?.trim() || !(input.factor>0) || !Number.isSafeInteger(converted)) return toast("Isi alasan dan faktor konversi yang menghasilkan stok bulat.");
+      if (!window.confirm(`Ubah ${totalStock(input.id)} ${input.base.unit} menjadi ${converted} ${unit}? Minimum baru ${minStock} ${unit}.`)) return;
+    }
+    if (!(await saveState("product-update",{base:input.base,factor:input.factor,reason:input.reason,product:{id:input.id,name,unit,minStock,locationId}}))) return;
     masterModalOpen = false;
     masterEditingProductId = null;
     toast("Barang berhasil diperbarui.");
@@ -464,10 +485,52 @@ async function saveProduct(input) {
   render();
 }
 
+async function restoreProduct(id){
+  if(await confirmAction("Aktifkan kembali "+productById(id).name+"?","Aktifkan") && await saveState("product-activate",{product:{id}})) render();
+}
+
+async function adjustStock(form){
+  const product=form.base, quantity=form.elements.physical.valueAsNumber,reason=form.elements.adjustReason.value.trim();
+  if (!Number.isSafeInteger(quantity)||quantity<0||!reason) return toast("Isi jumlah fisik dan alasan selisih.");
+  if (!window.confirm(`Catat opname ${product.name} dari ${totalStock(product.id)} menjadi ${quantity} ${product.unit}? Perubahan master lain tidak disimpan.`)) return;
+  if(await saveState("product-adjust",{product:{id:product.id,quantity},base:product,reason})){
+    masterModalOpen=false;
+    masterEditingProductId=null;
+    render();
+    toast("Penyesuaian tersimpan.");
+  }
+}
+
+function reconcileEditor(data){
+  const form=document.getElementById("product-form"),latest=productById(data.product.id);
+  if (!form || !latest?.active || !data.base) return toast("Barang berubah. Tutup dan buka ulang formulir.",0);
+  const {merged,conflicts}=policy.mergeProduct(data.base,data.product,latest);
+  const labels={name:"Nama",unit:"Satuan",minStock:"Minimum",locationId:"Lokasi"};
+  for (const key of Object.keys(merged)) form.elements[key].value=merged[key];
+  form.base={...latest};
+  form.elements.unit.oninput();
+  form.querySelectorAll(".merge-choice").forEach(el=>el.remove());
+  for(const key of conflicts){
+    const label=document.createElement("label");
+    label.className="merge-choice";
+    label.textContent=labels[key]+" diubah bersamaan";
+    const select=document.createElement("select");
+    select.required=true;
+    select.add(new Option("Pilih nilai yang dipakai",""));
+    for(const [who,value] of [["Terbaru",latest[key]],["Saya",data.product[key]]]){
+      select.add(new Option(who+" · "+(key==="locationId"?locationById(value)?.name:value),String(value)));
+    }
+    select.onchange=()=>{if(select.value){form.elements[key].value=select.value;form.elements.unit.oninput()}};
+    label.append(select);form.prepend(label);
+  }
+  toast(conflicts.length?"Pilih nilai untuk kolom yang berubah bersamaan.":"Perubahan terbaru digabungkan. Tinjau sebelum menyimpan ulang.",0);
+}
+
 async function deleteProduct(productId) {
   if (saving) return;
   const product = productById(productId);
   if (!product || !isAdmin()) return;
+  if (totalStock(productId)>0) return toast("Stok masih ada. Catat pengeluaran atau sesuaikan stok fisik lewat Edit.");
   if (!(await confirmAction("Nonaktifkan "+product.name+"? Riwayat transaksi tetap tersimpan.","Nonaktifkan"))) return;
   if (!(await saveState("product-deactivate",{product:{id:productId}}))) return;
   toast("Barang dinonaktifkan.");

@@ -84,6 +84,7 @@ async function mutate(db, auth, id, action, data, hashPassword) {
       fail("Minimal satu Admin harus tetap aktif.",409);
     if (revoke) await tx.execute({sql:"UPDATE users SET session_version=session_version+1 WHERE id=?",args:[id]});
     const user = profile(await get(id));
+    await tx.execute("INSERT INTO sync_versions(domain,version) VALUES ('user',1) ON CONFLICT(domain) DO UPDATE SET version=version+1");
     await logEvent(tx,actor.id,id,action,{actorUsername:actor.username,before:old && profile(old),after:user});
     await tx.commit();
     return { user, signedOut: revoke && actor.id === id };

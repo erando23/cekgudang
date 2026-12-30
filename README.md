@@ -192,14 +192,23 @@ Versi backend saat ini memakai Node.js + `@libsql/client`. Lokal memakai SQLite/
 
 ## Sinkronisasi dan pemulihan transaksi
 
-Saat tab aktif, aplikasi memeriksa `GET /api/revision` setiap 20 detik. Riwayat dan stok harus memiliki revisi yang sama. Riwayat berisi maksimal sembilan entri per halaman. Permintaan melewati batas akan menampilkan halaman terakhir.
+Aplikasi memeriksa `GET /api/revision` setiap 15 detik di formulir transaksi dan 30 detik di halaman lain yang menyinkronkan stok. Setelah satu menit tanpa aktivitas, interval menjadi 60 detik. Pemeriksaan berhenti saat tab tersembunyi. Kalender operasional dan jam laporan menggunakan WIB. Riwayat dan stok harus memiliki revisi yang sama. Riwayat berisi maksimal sembilan entri per halaman. Permintaan melewati batas akan menampilkan halaman terakhir.
 
 Draf disimpan di sessionStorage per tab, akun dan sesi. Setiap modul memiliki keranjang dan kolom sendiri. Saat status simpan belum pasti, pertahankan tab dan gunakan tombol pemeriksaan atau muat ulang. Aplikasi mengirim ulang isi dan ID asli. Server memeriksa receipt sebelum memeriksa revisi. Selesaikan penyimpanan sebelum keluar atau menutup tab.
 
 ## Struktur dan rilis
 
 - `frontend/core` mengelola sesi, data, API, navigasi, sinkronisasi dan draf. Fitur dan komponen berada di `frontend/features` dan `frontend/components`.
-- `assets.js` merangkai skrip klasik dan CSS saat server mulai. Urutan pemuatan penting karena fungsi masih berbagi state. Mulai ulang server setelah mengubah sumber. URL publik tetap sama.
+- `assets.js` merangkai skrip klasik dan CSS saat server mulai. Urutan pemuatan penting karena fungsi masih berbagi state. Mulai ulang server setelah mengubah sumber. Modul ES `/policy.js` memisahkan aturan konflik, perhitungan total, dan jadwal sinkronisasi dari tampilan.
 - `backend` berisi koneksi database, autentikasi, migrasi, transaksi, belanja dan impor. Kueri baca ada di `inventory.js`.
 - Gunakan Chrome dan instal Playwright Core dengan `npm install --prefix node_modules/.ui-check playwright-core`. Jalankan `npm run verify` untuk tes API dan UI dengan SQLite sementara. Setelah commit, `npm run deploy` menjalankan verifikasi sebelum push main ke GitHub. Push langsung melewati pemeriksaan lokal ini.
 - Setelah Vercel Ready, jalankan `node test/p0.js --live`. Browser hanya membaca aset publik dari cravora.web.id. Seluruh permintaan API browser diarahkan ke server lokal untuk pengujian dan metode selain GET diblokir pada halaman live.
+
+## Kontrol data dan laporan
+
+- Di Stok, pilih Edit untuk memperbaiki master. Bila admin lain menyimpan perubahan, periksa hasil penggabungan dan pilih nilai untuk setiap kolom yang bentrok. Konversi satuan memerlukan faktor positif dan alasan. Hasil stok harus bulat. Periksa minimum stok dalam satuan baru.
+- Gunakan Edit → Sesuaikan stok fisik untuk mencatat hasil opname beserta alasan. Sistem mencatat selisih sebagai pergerakan masuk atau keluar. Jumlah pergerakan dashboard termasuk opname. Hanya barang bersaldo nol yang dapat diarsipkan. Pilih status Arsip untuk mengaktifkannya lagi.
+- Riwayat per barang mencakup arsip. Transaksi baru menyimpan nama barang, satuan dan nama lokasi saat pencatatan. Untuk transaksi lama, nama mengikuti master jika belum tersedia dan satuan yang tidak diketahui ditandai.
+- Satu nota memakai tanggal, outlet, jenis dan catatan yang tampil saat dikonfirmasi. Laporan memakai sembilan nota per halaman. Filter pencarian dan outlet hanya berlaku untuk daftar. Ringkasan dan grafik memakai periode dashboard. Akuntan hanya melihat nota miliknya.
+- Pembaruan skema otomatis menambahkan indeks, tabel versi, riwayat master, alasan opname, dan tabel rincian historis dengan trigger untuk baris baru. Tidak ada pengisian ulang riwayat lama. Simpan cadangan sebelum migrasi. Jika aplikasi perlu dikembalikan ke versi sebelumnya, pertahankan tabel tambahan dan data transaksi.
+- Respons JSON menyediakan `Server-Timing` dan `Content-Length`. Jalankan `npm run test:load` untuk 100.000 transaksi dan 10.000 nota sintetis. `npm run verify` juga menguji dua sesi admin, pergantian kalender, penyimpanan penuh, konversi dan kedua tema pada sembilan ukuran layar Chrome.

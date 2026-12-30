@@ -49,7 +49,7 @@ function bindInbound() {
     if (!product)
       return toast("Pilih barang dari daftar yang tersedia.");
     delete draftFields["inbound-add"];
-    inboundCart.push({
+    inboundCart.push({unit:product.unit,
       productId,
       locationId: product.locationId,
       quantity,

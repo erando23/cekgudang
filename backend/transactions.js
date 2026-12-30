@@ -7,17 +7,26 @@ async function writeOperation(input, user, version) {
     if (actor.rows[0]?.role !== user.role) throw stateError("Sesi dicabut.","SESSION_REVOKED");
     const {requestId,operation,revision,userId} = input;
     if (userId !== user.id || typeof requestId !== "string" || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId) || !Number.isInteger(revision)) throw stateError("Periksa akun dan muat ulang halaman.");
-    const current = await inventory.context(transaction,input);
+
     const digest = crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
     const receipt = await transaction.execute({sql:"SELECT digest FROM receipts WHERE actor=? AND token=?",args:[user.id,requestId]});
     if (receipt.rows.length) {
       if (receipt.rows[0].digest !== digest) throw stateError("ID permintaan sudah digunakan.");
+      const current=await transaction.execute("SELECT value revision FROM app_meta WHERE key=\x27state_revision\x27");
       await transaction.rollback();
-      return {revision:current.revision};
+      return {revision:current.rows[0].revision};
     }
+    const current = await inventory.context(transaction,input);
     assertStateRevision(revision, current.revision);
     const statements = operation === "transactions" ? stockChangesFor(current,input,user)
       : operation === "purchase" ? purchaseChanges(current,input,user) : productChanges(current,input,user);
+    const domains=operation==="purchase"?["purchase"]:operation==="transactions"?["stock","transaction"]:
+      operation==="product-adjust"?["transaction","stock"]:["product","stock"];
+    for (const domain of domains) statements.push({sql:"INSERT OR REPLACE INTO sync_versions VALUES (?,?)",args:[domain,current.revision+1]});
+    if (operation.startsWith("product-") && input.product?.id) statements.push({
+      sql:"INSERT INTO product_events(actor,product_id,operation,details,created_at) VALUES (?,?,?,?,?)",
+      args:[user.id,input.product.id,operation,JSON.stringify({before:current.products.find(p=>p.id===input.product.id),stock:current.productStocks,after:input.product,factor:input.factor,reason:input.reason||null}),new Date().toISOString()]
+    });
     statements.push({sql:"INSERT INTO receipts VALUES (?,?,?)",args:[user.id,requestId,digest]},
       {sql:"UPDATE app_meta SET value=? WHERE key='state_revision'",args:[current.revision+1]});
     for (let i=0;i<statements.length;i+=100) await transaction.batch(statements.slice(i,i+100));

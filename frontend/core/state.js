@@ -148,23 +148,22 @@ const rangeLabels = {all:"Semua", today:"Hari ini", yesterday:"Kemarin", week:"7
 function calendarParams(range) {
   const params = new URLSearchParams();
   if (range === "all") return params;
-  const start = range in rangeLabels ? new Date() : new Date(range + "T00:00:00");
-  start.setHours(0,0,0,0);
+  const start = new Date((range in rangeLabels?todayInputValue():range)+"T00:00:00+07:00");
   const end = new Date(start);
-  if (range !== "yesterday") end.setDate(end.getDate()+1);
-  if (range === "yesterday") start.setDate(start.getDate()-1);
-  if (range === "week") start.setDate(start.getDate()-6);
-  if (range === "month") start.setDate(1);
+  if (range !== "yesterday") end.setUTCDate(end.getUTCDate()+1);
+  if (range === "yesterday") start.setUTCDate(start.getUTCDate()-1);
+  if (range === "week") start.setUTCDate(start.getUTCDate()-6);
+  if (range === "month") start.setTime(Date.parse(todayInputValue().slice(0,7)+"-01T00:00:00+07:00"));
   params.set("start", start.toISOString());
   params.set("end", end.toISOString());
   return params;
 }
 let masterLocation = "";
 let masterLowOnly = false;
-const statuses={all:"Semua status",alert:"Habis & menipis",empty:"Habis",low:"Menipis",safe:"Aman"};
+const statuses={archived:"Arsip",all:"Semua status",alert:"Habis & menipis",empty:"Habis",low:"Menipis",safe:"Aman"};
 function matchesStatus(p) {
   const qty=totalStock(p.id);
-  if (!masterLowOnly) return true;
+  if (!masterLowOnly || masterLowOnly==="archived") return true;
   if (masterLowOnly===true || masterLowOnly==="alert") return qty<=p.minStock;
   return masterLowOnly===(qty===0?"empty":qty<=p.minStock?"low":"safe");
 }

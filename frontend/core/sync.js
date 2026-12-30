@@ -1,6 +1,6 @@
 function syncLabel() {
-  const time=state.syncedAt?new Date(state.syncedAt).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
-  return (route==="purchase"?"Belanja":route==="history"?"Riwayat":"Stok")+" disinkronkan "+time;
+  const time=state.syncedAt?new Date(state.syncedAt).toLocaleTimeString("id-ID",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
+  return (route==="purchase"?"Belanja":route==="history"?"Riwayat":"Stok")+" disinkronkan "+time+" WIB";
 }
 function stockTime() {
   const latest=state.dashboard?.transactions?.at(-1);
@@ -84,7 +84,7 @@ function applyStock(snapshot) {
 }
 let syncing=false;
 function canSync() {
-  return !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
+  return !document.activeElement?.matches("[data-purchase-cart-field],#history-search:invalid") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
     ["dashboard","master","inbound","outbound","purchase","history"].includes(route) &&
     !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
 }
@@ -96,11 +96,45 @@ async function syncStock() {
     const check=await getData("revision");
     if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
     if (check.viewer.userId!==session.userId) return expireSession();
-    if (check.revision!==state.revision && route==="history") return await showHistory(historyPage);
-    const snapshot=check.revision===state.revision?{...check,syncedAt:new Date().toISOString()}:await snapshotFor(route,session.userId);
+    const day=todayInputValue(),rollover=state.calendarDay!==day;
+    if(rollover){
+      if (purchaseFilterDate===state.calendarDay) purchaseFilterDate=day;
+      if (purchaseFilterMonth===state.calendarDay?.slice(0,7)) purchaseFilterMonth=day.slice(0,7);
+    }
+    const changes=policy.compareVersions(state.versions,check.versions);
+    if(!rollover && changes.size===1 && changes.has("user") && check.revision===state.revision){
+      const directory=await getData("directory");
+      if(generation!==stateGeneration || request!==viewRequest || !canSync()) return;
+      state.users=directory.users;
+      state.versions=check.versions;
+      state.syncedAt=new Date().toISOString();
+      renderKeepingInput();
+      return;
+    }
+    if(!rollover && changes.size===1 && changes.has("purchase") && check.versions.purchase===check.revision){
+      const [priceData,bills]=await Promise.all([
+        userRole()==="STAFF"?null:getData("prices"),
+        route==="purchase"?getData(purchasePath()):null
+      ]);
+      if(generation!==stateGeneration || request!==viewRequest || !canSync()) return;
+      if([priceData,bills].some(d=>d && d.revision!==check.revision)) return;
+      if(bills) applyBills(bills);
+      if(hasDraft("purchase")) reviews.add("purchase");
+      Object.assign(state,{revision:check.revision,versions:check.versions,prices:priceData?.prices||{},syncedAt:new Date().toISOString()});
+      if(route==="purchase" || route==="master") renderKeepingInput();
+      else {
+        const label=document.querySelector(".stock-time span");
+        if(label) label.textContent=syncLabel();
+        persistDrafts();
+      }
+      return;
+    }
+    if ((rollover || check.revision!==state.revision) && route==="history") return await showHistory(historyPage);
+    const snapshot=!rollover && check.revision===state.revision?{...check,syncedAt:new Date().toISOString()}:await snapshotFor(route,session.userId,true,
+      changes.has("purchase")||changes.has("product")?null:{revision:check.revision,prices:state.prices});
     if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
     updateNetwork(true);
-    if (snapshot.revision!==state.revision) applyStock(snapshot);
+    if (rollover || snapshot.revision!==state.revision) applyStock(snapshot);
     else {
       state.syncedAt=snapshot.syncedAt;
       const time=document.querySelector(".stock-time span");
@@ -112,3 +146,22 @@ async function syncStock() {
     else updateNetwork(false);
   } finally { syncing=false; }
 }
+
+let syncTimer,lastActivity=Date.now();
+function scheduleSync(){
+  clearTimeout(syncTimer);
+  if(document.hidden) return;
+  syncTimer=setTimeout(async()=>{
+    try {await syncStock()} finally {scheduleSync()}
+  },policy.syncDelay(route,Date.now()-lastActivity));
+}
+for(const event of ["pointerdown","keydown"]) document.addEventListener(event,()=>{
+  const idle=Date.now()-lastActivity;
+  lastActivity=Date.now();
+  if(policy && idle>=60000){syncStock();scheduleSync()}
+},{passive:true});
+document.addEventListener("visibilitychange",()=>{
+  if(!policy) return;
+  if(!document.hidden){lastActivity=Date.now();syncStock()}
+  scheduleSync();
+});

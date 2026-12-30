@@ -90,7 +90,7 @@ function renderLowStockRow(product) {
 
 function renderRecentRow(trx) {
   const items = state.transactionItems.filter(i => i.transactionId === trx.id);
-  const first = productById(items[0]?.productId);
+  const first = items.length?historicalProduct(items[0]):null;
   const name = first?.name || trx.id;
   const inbound = trx.type === "INBOUND";
   const amount = items.length===1 && first

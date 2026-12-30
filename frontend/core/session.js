@@ -5,7 +5,7 @@ function expireSession() {
   const form = document.querySelector("#product-form, #inbound-add, #outbound-add, #purchase-add");
   const draft = user && !isHydrating && {
     userId:user.id, role:user.role, route, inboundCart, outboundCart, purchaseCart, csvImportPreview,
-    masterModalOpen, masterEditingProductId, pendingWrite, draftFields, formId:form?.id,
+    masterModalOpen, masterEditingProductId, pendingWrite, draftFields, base:form?.base,formId:form?.id,
     fields:form ? [...new FormData(form)].filter(([,value])=>typeof value==="string") : []
   };
   saveSession(null);
@@ -47,7 +47,10 @@ async function hydrateStateFromBackend() {
         const field = form?.elements.namedItem(name);
         if (field && field.type !== "file") field.value = value;
       }
-      toast("Input dipulihkan. Periksa data sebelum menyimpan.",5000);
+      if(form && draft.base && masterEditingProductId){
+        const fields=form.elements;
+        reconcileEditor({base:draft.base,product:{id:masterEditingProductId,name:fields.name.value,unit:fields.unit.value,minStock:Number(fields.minStock.value),locationId:Number(fields.locationId.value)}});
+      }else toast("Input dipulihkan. Periksa data sebelum menyimpan.",5000);
     } else {
       restoreTabDrafts();
       render();
@@ -99,6 +102,10 @@ function saveSession(nextSession) {
     pendingWrite = null;
     inboundCart = []; outboundCart = []; purchaseCart = [];
     csvImportPreview = productDetailId = masterEditingProductId = null;
+    purchasePage=1;
+    purchaseRecordOutletFilter="all";
+    purchaseFilterDate=todayInputValue(); purchaseFilterMonth=purchaseFilterDate.slice(0,7);
+    purchaseRecordPeriod=purchaseDashboardPeriod="day";
     masterLocation = "";
     masterModalOpen = masterLowOnly = false;
     clearTabDrafts();

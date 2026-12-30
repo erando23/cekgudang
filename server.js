@@ -87,6 +87,7 @@ const publicFiles = new Map([
   ["/index.html", "index.html"],
   ["/user-admin.js", "frontend/features/users.js"],
   ["/app.js", "app.js"],
+  ["/policy.js","frontend/core/policy.js"],
   ["/styles.css", "styles.css"],
   ["/template-nota-belanja.csv", "template-nota-belanja.csv"],
 ]);
@@ -438,13 +439,43 @@ function productChanges(current, input, user) {
   for (const row of rows) {
     const id = creating ? ++last : row?.id;
     const old = !creating && current.products.find(p=>p.id === id);
+    if (operation==="product-activate") {
+      if (!old || old.active) throw stateError("Barang bukan arsip.");
+      return [{sql:"UPDATE products SET active=1 WHERE id=?",args:[id]}];
+    }
     if (!creating && !old?.active) throw stateError("Barang tidak aktif.");
+    if (!creating && current.productStocks.some(s=>s.quantity!==0) && operation==="product-deactivate")
+      throw stateError("Stok harus nol sebelum diarsipkan. Catat pengeluaran atau penyesuaian terlebih dahulu.");
+    if (operation==="product-adjust") {
+      if (input.base && (input.base.unit!==old.unit || input.base.locationId!==old.locationId)) throw stateError("Satuan atau lokasi berubah. Buka ulang barang.");
+      const stock=current.productStocks[0], reason=typeof input.reason==="string"?input.reason.trim():"";
+      if (!stock || current.productStocks.length!==1 || stock.locationId!==old.locationId ||
+          !Number.isSafeInteger(row.quantity) || row.quantity<0 || row.quantity===stock.quantity || !reason || reason.length>300)
+        throw stateError("Periksa jumlah fisik dan alasan penyesuaian.");
+      const delta=row.quantity-stock.quantity, txId="ADJ-"+crypto.randomUUID();
+      return [
+        {sql:"INSERT INTO transactions(id,type,user_id,source_location_id,created_at) VALUES (?,?,?,?,?)",args:[txId,delta>0?"INBOUND":"OUTBOUND",user.id,old.locationId,new Date().toISOString()]},
+        {sql:"INSERT INTO transaction_items(transaction_id,product_id,location_id,quantity) VALUES(?,?,?,?)",args:[txId,id,old.locationId,Math.abs(delta)]},
+        {sql:"INSERT INTO stock_reasons VALUES (?,?)",args:[txId,reason]},
+        {sql:"UPDATE product_stocks SET quantity=? WHERE product_id=? AND location_id=?",args:[row.quantity,id,old.locationId]}
+      ];
+    }
     if (operation === "product-deactivate") return [{sql:"UPDATE products SET active=0 WHERE id=?",args:[id]}];
     const {name,unit,minStock,locationId,quantity=0} = row || {};
     if (typeof name !== "string" || !name.trim() || typeof unit !== "string" || !unit.trim() ||
         !Number.isSafeInteger(minStock) || minStock < 0 || (user.role !== "ADMIN" && minStock !== 0) ||
         !Number.isSafeInteger(quantity) || quantity < 0 || (!importing && quantity !== 0) ||
         !current.locations.some(l=>l.type==="STORAGE" && l.id===locationId)) throw stateError("Data barang tidak valid.");
+    if (old && input.base && ["name","unit","locationId","minStock"].some(k=>input.base[k]!==old[k]))
+      throw stateError("Versi barang berubah. Buka ulang formulir.");
+    if (old && old.unit!==unit.trim()) {
+      const stock=current.productStocks[0], factor=input.factor;
+      if (!stock || current.productStocks.length!==1 || !Number.isFinite(factor) || factor<=0 ||
+          !Number.isSafeInteger(stock.quantity*factor) || stock.quantity*factor>0 && stock.quantity*factor<1 ||
+          typeof input.reason!=="string" || !input.reason.trim())
+        throw stateError("Perubahan satuan memerlukan faktor konversi, jumlah bulat dan alasan.");
+      statements.push({sql:"UPDATE product_stocks SET quantity=? WHERE product_id=?",args:[stock.quantity*factor,id]});
+    }
     const key = name.trim().toLowerCase();
     if (inactive.has(key)) throw stateError("Nama sudah dipakai barang nonaktif. Hubungi Admin.");
     if (names.has(key)) throw stateError("Nama barang sudah ada.");
@@ -474,8 +505,13 @@ function setSecurityHeaders(response) {
 }
 
 function sendJson(response, statusCode, payload) {
-  response.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
-  response.end(JSON.stringify(payload));
+  response.statusCode=statusCode;
+  response.setHeader("Content-Type","application/json; charset=utf-8");
+  const body=JSON.stringify(payload);
+  const bytes=Buffer.byteLength(body);
+  response.setHeader("Content-Length",bytes);
+  if(response.started) response.setHeader("Server-Timing","app;dur="+(performance.now()-response.started).toFixed(1));
+  response.end(body);
 }
 
 function readRequestBody(request) {
@@ -620,11 +656,18 @@ async function handleApi(request, response, pathname) {
   if (request.method === "GET") {
     const {user,session}=authentication;
     const viewer={userId:user.id,loggedInAt:session.loggedInAt};
-    if (pathname==="/api/revision") {
-      const result=await db.execute("SELECT value FROM app_meta WHERE key='state_revision'");
-      return sendJson(response,200,{viewer,revision:result.rows[0].value});
+    if (pathname==="/api/directory") {
+      const users=await db.execute("SELECT id,name,username,role FROM users ORDER BY id");
+      return sendJson(response,200,{viewer,users:users.rows});
     }
-    if (pathname==="/api/stocks" || pathname==="/api/state") return sendJson(response,200,{...await inventory.stocks(db,user),viewer});
+    if (pathname==="/api/revision") {
+      return sendJson(response,200,{viewer,...await inventory.revision(db)});
+    }
+    if (pathname==="/api/prices" && user.role!=="STAFF") return sendJson(response,200,{...await inventory.prices(db,user),viewer});
+    if (pathname==="/api/stocks" || pathname==="/api/state") {
+      const skip=new URL(request.url,"http://localhost").searchParams.get("prices")==="skip";
+      return sendJson(response,200,{...await inventory.stocks(db,user,skip),viewer});
+    }
     if (pathname==="/api/dashboard" || pathname==="/api/history") {
       const params=new URL(request.url,"http://localhost").searchParams;
       const data=await inventory.history(db,params,pathname==="/api/dashboard");
@@ -632,7 +675,9 @@ async function handleApi(request, response, pathname) {
     }
     if (pathname==="/api/purchases") {
       if (user.role==="STAFF") return sendJson(response,403,{error:"Akses ditolak."});
-      return sendJson(response,200,{...await inventory.purchases(db,user),viewer});
+      const params=new URL(request.url,"http://localhost").searchParams;
+      const data=params.has("page")||params.has("detail")?await require("./backend/reports")(db,user,params):await inventory.purchases(db,user);
+      return data?sendJson(response,200,{...data,viewer}):sendJson(response,400,{error:"Filter tidak valid."});
     }
   }
 
@@ -641,7 +686,7 @@ async function handleApi(request, response, pathname) {
     return sendJson(response,403,{error:"Muat ulang halaman untuk memakai versi terbaru."});
   }
   const routes = new Map([
-    ["/api/products",["product-create","product-update","product-deactivate"]],
+    ["/api/products",["product-create","product-update","product-deactivate","product-activate","product-adjust"]],
     ["/api/import",["import"]], ["/api/purchases",["purchase"]], ["/api/transactions",["transactions"]]
   ]);
   const patch = request.method==="PATCH" && pathname.match(/^\/api\/products\/(\d+)$/);
@@ -657,7 +702,7 @@ async function handleApi(request, response, pathname) {
       sendJson(response,200,result);
     } catch (error) {
       if (error.code==="SESSION_REVOKED") sendJson(response,401,{error:error.message});
-      else if (error.code==="STATE_CONFLICT") sendJson(response,409,{error:error.message,state:await inventory.stocks(db,user)});
+      else if (error.code==="STATE_CONFLICT") sendJson(response,409,{error:error.message,revision:error.currentRevision});
       else if (error.code==="STATE_FORBIDDEN" || error instanceof SyntaxError) sendJson(response,403,{error:error.message});
       else { console.error(error); sendJson(response,500,{error:"Penyimpanan belum terkonfirmasi."}); }
     }
@@ -715,6 +760,7 @@ const readyDb = () => (dbReady ||= initDb());
 
 const server = http.createServer(async (request, response) => {
   try {
+    response.started=performance.now();
     await readyDb();
     setSecurityHeaders(response);
     const url = new URL(request.url, `http://${request.headers.host}`);

@@ -13,21 +13,23 @@ async function getData(path) {
   return data;
 }
 
-async function snapshotFor(view, owner, retry=true) {
+async function snapshotFor(view, owner, retry=true, cache=null) {
+  const day=todayInputValue();
   const [stocks,dashboard,extra]=await Promise.all([
-    getData("stocks"),getData("dashboard?"+calendarParams("today")),
-    view==="history"?getData("history?page=1"):view==="purchase" && owner?getData("purchases"):null
+    getData(cache?"stocks?prices=skip":"stocks"),getData("dashboard?"+calendarParams("today")),
+    view==="history"?getData("history?page=1"):view==="purchase" && owner?getData(purchasePath()):null
   ]);
   const expected=owner || stocks.viewer.userId;
   if ([stocks,dashboard,extra].some(data=>data && data.viewer.userId!==expected)) {
     throw Object.assign(Error("Akun berubah"),{status:401});
   }
   if (!Number.isInteger(stocks.revision)) throw Error("Revisi tidak valid");
-  if (dashboard.revision!==stocks.revision || (extra && extra.revision!==stocks.revision)) {
+  if ((cache && stocks.revision!==cache.revision) || day!==todayInputValue() || dashboard.revision!==stocks.revision || (extra && extra.revision!==stocks.revision)) {
     if (retry) return snapshotFor(view,owner,false);
     throw Error("Data sedang berubah.");
   }
-  return {...dashboard,...extra,...stocks, syncedAt:new Date().toISOString(),
+  if(cache) stocks.prices=cache.prices;
+  return {...dashboard,...extra,...stocks, calendarDay:day, syncedAt:new Date().toISOString(),
     transactions:extra?.transactions||dashboard.transactions,
     transactionItems:extra?.transactionItems||dashboard.transactionItems,
     purchaseRecords:extra?.purchaseRecords||[],purchaseItems:extra?.purchaseItems||[],
@@ -43,17 +45,20 @@ async function saveState(operation, data) {
   const body = {operation, ...data, userId:session.userId, revision:state.revision};
   // Reuse the exact submitted command until the server confirms its outcome.
   const signature = JSON.stringify([operation, operation==="transactions" ? [data.transaction.type,data.transaction.destLocationId,data.items] :
-    operation==="purchase" ? data.items : data]);
-  if (pendingWrite && pendingWrite.signature !== signature) {
+    operation==="purchase" ? [data.record.date,data.record.type,data.record.outletLocationId,data.record.note,data.items] : data]);
+  const legacyPurchase=operation==="purchase" && pendingWrite?.signature===JSON.stringify([operation,data.items]);
+  if (pendingWrite && pendingWrite.signature !== signature && !legacyPurchase) {
     toast("Status sebelumnya belum pasti. Periksa data dengan memuat ulang sebelum mengubah input.");
     return false;
   }
+  const retrying=Boolean(pendingWrite);
   pendingWrite ||= {signature, json:JSON.stringify({...body,requestId:requestKey()})};
   // A reload during a write must never offer the same cart as a new transaction.
-  if (typeof sessionStorage !== "undefined") {
+  if (typeof window !== "undefined") {
     if (!persistDrafts()) {
-      offerRecovery();
-      toast("Penyimpanan tab gagal. Permintaan belum dikirim.");
+      if (!retrying) {pendingWrite=null;draftStatus(false);}
+      else offerRecovery();
+      toast(retrying?"Penyimpanan lokal gagal. Status sebelumnya masih tertunda.":"Penyimpanan tab gagal. Belum dikirim, input tetap bisa diedit.");
       return false;
     }
   }
@@ -74,13 +79,14 @@ async function saveState(operation, data) {
         if (response.status===401) { expireSession(); return false; }
         const payload = await response.json();
         if (generation !== stateGeneration) return false;
-        if (response.status===409 && payload.state) {
+        if (response.status===409) {
           markReviews();
+          rejected=true;
+          pendingWrite=null;
           const latest=await snapshotFor(route,session.userId);
           if (generation!==stateGeneration) return false;
           state=migrateState(latest);
-          rejected=true;
-          pendingWrite = null;
+          if (masterModalOpen && operation==="product-update") { reconcileEditor(data); return false; }
           if (!masterModalOpen) render();
           toast("Data berubah. Periksa kembali input sebelum menyimpan ulang.",6000);
           return false;
@@ -93,6 +99,7 @@ async function saveState(operation, data) {
         }
         if (!response.ok || !Number.isInteger(payload.revision)) throw Error();
         const view=operation==="transactions"?"history":operation==="purchase"?"purchase":"dashboard";
+        if (view==="purchase") purchasePage=1;
         const snapshot=await snapshotFor(view,session.userId);
         if (generation!==stateGeneration) return false;
         if (snapshot.revision<payload.revision) throw Error();
@@ -102,6 +109,7 @@ async function saveState(operation, data) {
       } catch (error) {
         if (generation !== stateGeneration) return false;
         if (error.status===401) { expireSession(); return false; }
+        if (rejected) {toast("Konflik. Muat ulang data sebelum menyimpan lagi.");return false;}
         if (attempt) toast("Status belum pasti. Coba simpan kembali tanpa mengubah input.",0);
       }
     }

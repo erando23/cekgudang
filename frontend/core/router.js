@@ -1,15 +1,17 @@
 let viewRequest=0;
-async function readView(path,apply,retry=true) {
+async function readView(path,apply,retry=true,listOnly=false) {
   const request=++viewRequest;
   const generation=stateGeneration;
   const message=toast("Memuat…",0);
   try {
     const data=await getData(path);
     if (generation!==stateGeneration || request!==viewRequest || saving) return;
-    const snapshot=data.revision===state.revision ? {...state,syncedAt:new Date().toISOString()} :
+    const refreshReport=listOnly && data.revision!==state.revision;
+    if(refreshReport) return loadBills(purchasePage);
+    const snapshot=data.revision===state.revision && state.calendarDay===todayInputValue() ? {...state,syncedAt:new Date().toISOString()} :
       await snapshotFor("dashboard",session.userId);
     if (snapshot.revision!==data.revision) {
-      if (generation===stateGeneration && request===viewRequest && !saving && retry) return readView(path,apply,false);
+      if (generation===stateGeneration && request===viewRequest && !saving && retry) return readView(path,apply,false,listOnly);
       throw Error("Data berubah");
     }
     if (generation!==stateGeneration || request!==viewRequest || saving) return;
@@ -17,7 +19,8 @@ async function readView(path,apply,retry=true) {
     if (snapshot.revision!==state.revision) markReviews();
     state=migrateState(snapshot);
     apply(data);
-    renderKeepingInput();
+    if(listOnly && route==="purchase" && document.querySelector("#purchase-record-filter-form")) updateBills();
+    else renderKeepingInput();
   } catch(error) {
     if (generation!==stateGeneration || request!==viewRequest) return;
     if (error.status===401) expireSession();
@@ -36,7 +39,7 @@ function renderKeepingInput() {
   for (const [id,name,value,focused,start,end,form] of saved) {
     const el=next.find(n=>id?n.id===id:name && n.name===name && n.closest("form")?.id===form);
     if (!el || el.type==="file") continue;
-    if (el.matches("#stock-lookup input,.global-search input,#history-search") || focused) el.value=value;
+    if (el.matches("#stock-lookup input,.global-search input") || (focused && id!=="history-search")) el.value=value;
     if (focused && !productDetailId) {
       el.focus({preventScroll:true});
       if (start!==null) el.setSelectionRange(start,end);
@@ -68,11 +71,11 @@ function setRoute(nextRoute) {
   viewRequest++;
   if (nextRoute==="history") return showHistory();
   if (nextRoute==="purchase" && canAccessRoute("purchase")) {
-    return readView("purchases",data=>{
+    purchasePage=1;
+    return readView(purchasePath(),data=>{
       route="purchase";
       productDetailId=null;
-      state.purchaseRecords=data.purchaseRecords;
-      state.purchaseItems=data.purchaseItems;
+      applyBills(data);
     });
   }
   if (nextRoute==="dashboard" && state.dashboard) {

@@ -63,10 +63,10 @@ function renderTransactionCard(trx) {
   });
   const renderGroups = (groupList, showLocation = true) => groupList.map(([locationId, groupItems]) => `
     <section class="transaction-location-group">
-      ${showLocation ? `<div class="transaction-location-title">${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${escapeAttribute(locationById(locationId)?.name || "-")}</div>` : ""}
+      ${showLocation ? `<div class="transaction-location-title">${trx.type === "INBOUND" ? "Penyimpanan" : "Asal"}: ${escapeAttribute(groupItems[0]?.historicalLocation || locationById(locationId)?.name || "-")}</div>` : ""}
       <div class="transaction-location-items">
         ${groupItems.map((item) => {
-          const product = productById(item.productId);
+          const product = historicalProduct(item);
           return `<div><span>${escapeAttribute(product ? product.name : "Barang tidak ditemukan")}</span><strong>${item.quantity} ${escapeAttribute(product ? product.unit : "")}</strong></div>`;
         }).join("")}
       </div>
@@ -74,8 +74,8 @@ function renderTransactionCard(trx) {
   `).join("");
   const dest = locationById(trx.destLocationId);
   const locationText = trx.type === "INBOUND"
-    ? groups.length === 1 ? locationById(groups[0][0])?.name || "-" : `${groups.length} lokasi penyimpanan`
-    : `${groups.length === 1 ? locationById(groups[0][0])?.name || "-" : `${groups.length} lokasi asal`} -> ${dest?.name || "-"}`;
+    ? groups.length === 1 ? groups[0][1][0].historicalLocation || locationById(groups[0][0])?.name || "-" : `${groups.length} lokasi penyimpanan`
+    : `${groups.length === 1 ? groups[0][1][0].historicalLocation || locationById(groups[0][0])?.name || "-" : `${groups.length} lokasi asal`} -> ${dest?.name || "-"}`;
   return `
     <article class="card transaction-card">
       <div class="transaction-card-head">
@@ -88,7 +88,7 @@ function renderTransactionCard(trx) {
       <div class="transaction-card-meta">
         <span>${formatDate(trx.createdAt)}</span>
         <span>${user ? escapeAttribute(user.name) : "-"}</span>
-        <span>${escapeAttribute(locationText)}</span>
+        <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
       </div>
       <div class="transaction-card-items">
         ${renderGroups(visibleGroups)}
@@ -136,18 +136,10 @@ function renderItemHistory() {
       <h2 class="section-title">Cari Barang</h2>
       <p class="muted">Pilih barang untuk melihat stok dan pergerakan pada periode terpilih.</p>
       <div class="field" style="margin-top: 14px;">
-        <label>Nama Barang</label>
-        <input id="history-search" type="search" list="history-options" placeholder="Ketik nama barang" aria-label="Cari barang riwayat">
-        <datalist id="history-options">${activeProducts().map(p=>`<option value="${escapeAttribute(productSearchLabel(p))}"></option>`).join("")}</datalist>
-        <select id="item-history-product">
-          <option value="">Pilih barang</option>
-          ${activeProducts()
-            .map(
-              (product) =>
-                `<option value="${product.id}" ${selectedProductId === product.id ? "selected" : ""}>${escapeAttribute(product.name)}</option>`,
-            )
-            .join("")}
-        </select>
+        <label for="history-search">Nama barang, termasuk arsip</label>
+        <input id="history-search" type="search" list="history-options" placeholder="Ketik nama barang" autocomplete="off"
+          value="${escapeAttribute(selectedProduct?historyLabel(selectedProduct):"")}">
+        <datalist id="history-options">${state.products.map(p=>`<option value="${escapeAttribute(historyLabel(p))}"></option>`).join("")}</datalist>
       </div>
     </section>
     ${
@@ -188,7 +180,7 @@ function renderItemHistory() {
 }
 
 function renderItemHistoryRow(row) {
-  const product = productById(row.item.productId);
+  const product = historicalProduct(row.item);
   const source = locationById(row.item.locationId || product?.locationId);
   const dest = locationById(row.trx.destLocationId);
   const user = state.users.find((item) => item.id === row.trx.userId);
@@ -198,7 +190,7 @@ function renderItemHistoryRow(row) {
       <td>${escapeAttribute(product.name)}</td>
       <td><span class="badge ${row.trx.type === "OUTBOUND" ? "warn" : ""}">${row.trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span></td>
       <td>${row.item.quantity} ${escapeAttribute(product.unit)}</td>
-      <td>${escapeAttribute(source ? source.name : "-")}${row.trx.type === "OUTBOUND" ? ` -> ${escapeAttribute(dest?.name || "-")}` : ""}</td>
+      <td>${escapeAttribute(row.item.historicalLocation || source?.name || "-")}${row.trx.reason?" · "+escapeAttribute(row.trx.reason):row.trx.type === "OUTBOUND" ? ` -> ${escapeAttribute(dest?.name || "-")}` : ""}</td>
       <td>${user ? escapeAttribute(user.name) : "-"}</td>
     </tr>
   `;
@@ -222,15 +214,31 @@ function bindHistory() {
       showHistory(Number(button.dataset.historyPage));
     });
   });
-  const itemHistoryProduct = document.getElementById("item-history-product");
-  if (itemHistoryProduct) {
-    document.querySelector("#history-search").oninput=e=>{
-      const match=activeProducts().find(p=>productSearchLabel(p)===e.target.value);
-      if (match) showHistory(1,"item",String(match.id));
-    };
-    itemHistoryProduct.addEventListener("change", () => {
-      showHistory(1,"item",itemHistoryProduct.value);
-    });
-  }
+  const search=document.getElementById("history-search");
+  if (!search) return;
+  search.onfocus=()=>search.select();
+  search.oninput=()=>{
+    const match=state.products.find(p=>historyLabel(p)===search.value);
+    if(match || !search.value) {search.setCustomValidity("");showHistory(1,"item",match?String(match.id):"")}
+    else {
+      viewRequest++;
+      search.setCustomValidity("Pilih barang dari daftar.");
+    }
+  };
+  search.onkeydown=e=>{
+    if(e.key==="Escape"){e.preventDefault();search.blur()}
+    if(e.key==="Enter"){
+      const found=state.products.find(p=>p.name.toLowerCase()===search.value.trim().toLowerCase());
+      if(found) showHistory(1,"item",String(found.id));
+      else search.reportValidity();
+    }
+  };
+  search.onblur=()=>{const p=productById(itemHistoryProductId);search.value=p?historyLabel(p):"";search.setCustomValidity("")};
 }
 
+function historyLabel(p){return productSearchLabel(p)+(p.active?"":" · Arsip")}
+function historicalProduct(item){
+  const product=productById(item.productId);
+  return {name:item.productName||product?.name||"Barang lama",
+    unit:item.historicalUnit||"(satuan lama tidak tercatat)"};
+}

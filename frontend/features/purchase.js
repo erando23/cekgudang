@@ -1,104 +1,61 @@
-function purchaseRecordById(id) {
-  return state.purchaseRecords.find((record) => record.id === id);
-}
-
-function purchaseItemsFor(recordId) {
-  return state.purchaseItems.filter((item) => item.purchaseId === recordId);
-}
-
-function purchaseTotal(recordId) {
-  return purchaseItemsFor(recordId).reduce((sum, item) => sum + Number(item.subtotal || 0), 0);
-}
-
-function visiblePurchaseRecords() {
-  const user = currentUser();
-  if (!user) return [];
-  return user.role === "ADMIN"
-    ? state.purchaseRecords
-    : state.purchaseRecords.filter((record) => record.userId === user.id);
-}
-
-function purchaseRecordDateOptions() {
-  const dates = Array.from(new Set(visiblePurchaseRecords().map((record) => record.date).filter(Boolean)));
-  if (!dates.includes(purchaseFilterDate)) dates.push(purchaseFilterDate);
-  return dates.sort((a, b) => b.localeCompare(a));
-}
-
-function purchaseMonthOptions() {
-  const months = Array.from(new Set(visiblePurchaseRecords().map((record) => record.date?.slice(0, 7)).filter(Boolean)));
-  if (!months.includes(purchaseFilterMonth)) months.push(purchaseFilterMonth);
-  return months.sort((a, b) => b.localeCompare(a));
-}
-
-function purchaseRecordsForDate(date) {
-  return visiblePurchaseRecords().filter((record) => record.date === date);
-}
-
-function purchaseRecordsForMonth(month) {
-  return visiblePurchaseRecords().filter((record) => record.date && record.date.slice(0, 7) === month);
-}
-
-function purchaseRecordsForSelectedPeriod(period = purchaseDashboardPeriod) {
-  return period === "month"
-    ? purchaseRecordsForMonth(purchaseFilterMonth)
-    : purchaseRecordsForDate(purchaseFilterDate);
-}
-
-function purchaseFilteredRecordList() {
-  const baseRecords = purchaseRecordPeriod === "month"
-    ? purchaseRecordsForMonth(purchaseFilterMonth)
-    : purchaseRecordsForDate(purchaseFilterDate);
-  const query = purchaseRecordSearch.trim().toLowerCase();
-  return baseRecords
-    .filter((record) => purchaseRecordOutletFilter === "all" || Number(record.outletLocationId) === Number(purchaseRecordOutletFilter))
-    .filter((record) => {
-      if (!query) return true;
-      const outlet = locationById(record.outletLocationId);
-      const user = state.users.find((item) => item.id === record.userId);
-      const items = purchaseItemsFor(record.id).map((item) => {
-        const product = item.productId ? productById(item.productId) : null;
-        return product ? product.name : item.freeName || "Item bebas";
-      });
-      return [record.id, record.note, outlet?.name, user?.name, ...items]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(query));
-    })
-    .sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
-}
-
-function purchaseRecordsTotal(records) {
-  return records.reduce((sum, record) => sum + purchaseTotal(record.id), 0);
-}
-
-function purchaseItemsCount(records) {
-  const recordIds = new Set(records.map((record) => record.id));
-  return state.purchaseItems.filter((item) => recordIds.has(item.purchaseId)).length;
-}
-
-function purchaseOutletBreakdown(records) {
-  const totals = new Map(
-    destinationLocations().map((location) => [
-      location.id,
-      { location, total: 0, records: 0, items: 0 },
-    ]),
-  );
-  records.forEach((record) => {
-    const row = totals.get(Number(record.outletLocationId));
-    if (!row) return;
-    const items = purchaseItemsFor(record.id);
-    row.total += purchaseTotal(record.id);
-    row.records += 1;
-    row.items += items.length;
+let purchasePage=1;
+function purchasePath(listOnly=false){
+  const dashboard=purchaseMode==="dashboard";
+  const params=new URLSearchParams({
+    mode:purchaseMode,page:purchasePage,date:dashboard?purchaseFilterDate:todayInputValue(),
+    month:dashboard?purchaseFilterMonth:todayInputValue().slice(0,7),
+    dashboard:purchaseDashboardPeriod,period:purchaseRecordPeriod,
+    outlet:purchaseRecordOutletFilter==="all"?0:purchaseRecordOutletFilter,q:purchaseRecordSearch
   });
-  return Array.from(totals.values()).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
+  if(listOnly) params.set("listOnly","1");
+  return "purchases?"+params;
 }
-
-function purchaseDailyTrend(month) {
-  const days = new Map();
-  purchaseRecordsForMonth(month).forEach((record) => {
-    days.set(record.date, (days.get(record.date) || 0) + purchaseTotal(record.id));
+function applyBills(data){
+  purchasePage=data.billing.page;
+  state.billing=data.billing;
+  state.purchaseRecords=data.purchaseRecords;
+  state.purchaseItems=[];
+  if(data.analytics) state.analytics=data.analytics;
+}
+function loadBills(page=1,listOnly=false){
+  clearTimeout(purchaseSearchDebounce);
+  purchasePage=page;
+  return readView(purchasePath(listOnly),applyBills,true,listOnly);
+}
+function billList(){
+  const {pages,page}=state.billing;
+  return (state.purchaseRecords.map(renderPurchaseRecordCard).join("") ||
+    emptyState("Belum ada belanja","Tidak ada catatan yang cocok dengan filter ini."))+
+    (pages<=1?"":`<nav class="history-pagination" aria-label="Halaman nota">
+      <button class="btn secondary" type="button" data-bill-page="${page-1}" ${page===1?"disabled":""}>← Sebelumnya</button>
+      <span>${page} / ${pages}</span>
+      <button class="btn secondary" type="button" data-bill-page="${page+1}" ${page===pages?"disabled":""}>Berikutnya →</button></nav>`);
+}
+function updateBills(){
+  document.querySelector(".purchase-record-list").innerHTML=billList();
+  const count=document.querySelector("[data-bill-count]");
+  if(count) count.textContent=state.billing.total;
+  bindBillDetails();
+}
+function bindBillDetails(){
+  document.querySelectorAll("[data-bill-page]").forEach(button=>button.onclick=async()=>{
+    await loadBills(Number(button.dataset.billPage),purchaseMode==="dashboard");
+    document.querySelector(".purchase-history-panel")?.scrollIntoView({block:"start"});
   });
-  return Array.from(days, ([date, total]) => ({ date, total })).sort((a, b) => a.date.localeCompare(b.date));
+  document.querySelectorAll("details[data-bill]").forEach(detail=>detail.ontoggle=async()=>{
+    if (!detail.open || detail.dataset.loaded) return;
+    const body=detail.querySelector("div");
+    detail.dataset.loaded="1";
+    try {
+      const data=await getData("purchases?detail="+encodeURIComponent(detail.dataset.bill));
+      if (!detail.isConnected) return;
+      body.innerHTML=data.items.map(i=>`<div><span>${escapeAttribute(i.name)} · ${i.quantity} ${escapeAttribute(i.unit)} × ${formatCurrency(i.unitPrice)}</span><strong>${formatCurrency(i.subtotal)}</strong></div>`).join("");
+    } catch(error) {
+      if (error.status===401) return expireSession();
+      delete detail.dataset.loaded;
+      body.textContent="Tutup dan buka lagi untuk mencoba ulang.";
+    }
+  });
 }
 
 function parseCurrencyInput(value) {
@@ -114,7 +71,7 @@ function lastPurchaseInfo(productId) {
   if (state.prices) return state.prices[productId] || null;
   return state.purchaseItems
     .filter((item) => Number(item.productId) === Number(productId) && Number(item.unitPrice) > 0)
-    .map((item) => ({ item, record: purchaseRecordById(item.purchaseId) }))
+    .map((item) => ({ item, record: state.purchaseRecords.find(r=>r.id===item.purchaseId) }))
     .filter((row) => row.record && row.record.type === "PURCHASE")
     .sort((a, b) => {
       const aTime = new Date(a.record.createdAt || a.record.date).getTime();
@@ -164,7 +121,7 @@ function updatePurchasePriceInput(formElement) {
 
 function purchaseCartHeaderFromForm(formElement) {
   return {
-    date: String(formElement.date.value || todayInputValue()),
+    date: String(formElement.date.value || ""),
     outletLocationId: Number(formElement.outletLocationId.value),
     type: String(formElement.type.value || "PURCHASE"),
     note: String(formElement.note.value || "").trim(),
@@ -173,16 +130,7 @@ function purchaseCartHeaderFromForm(formElement) {
 
 function canUsePurchaseCartHeader(header) {
   if (!header.outletLocationId) return toast("Outlet wajib dipilih."), false;
-  if (!purchaseCart.length) return true;
-  if (
-    purchaseCart[0].date !== header.date ||
-    purchaseCart[0].outletLocationId !== header.outletLocationId ||
-    purchaseCart[0].type !== header.type ||
-    purchaseCart[0].note !== header.note
-  ) {
-    toast("Satu catatan belanja hanya boleh memakai tanggal, outlet, jenis, dan catatan yang sama.");
-    return false;
-  }
+  if (!header.date) return toast("Pilih tanggal nota."),false;
   return true;
 }
 
@@ -196,7 +144,6 @@ function purchaseCartItemFromInput(header, { name, quantity, unit, unitPrice }) 
   if (header.type === "PURCHASE" && (qty <= 0 || price < 0)) return null;
   if (header.type === "ADJUSTMENT" && qty === 0) return null;
   return {
-    ...header,
     productId: product ? product.id : null,
     freeName: product ? null : itemName,
     name: product ? product.name : itemName,
@@ -280,10 +227,10 @@ async function importPurchaseCsv(event, formElement) {
   const generation = stateGeneration;
   try {
     const rows = parsePurchaseCsv(await file.text());
-    if (generation !== stateGeneration || saving) return;
+    if (generation !== stateGeneration || saving || !formElement.isConnected) return;
     const items = rows.map((row) => purchaseCartItemFromInput(header, row)).filter(Boolean);
     if (!items.length) return toast("Tidak ada item CSV yang valid.");
-    delete draftFields["purchase-add"];
+    draftFields["purchase-add"]=header;
     purchaseCart.push(...items);
     toast(`${items.length} item masuk ke daftar sementara${items.length < rows.length ? `, ${rows.length - items.length} dilewati` : ""}.`);
     render();
@@ -295,16 +242,14 @@ async function importPurchaseCsv(event, formElement) {
 function renderPurchase() {
   if (!canAccessRoute("purchase")) return renderAccessDenied();
   if (!canViewPurchaseDashboard() && purchaseMode === "dashboard") purchaseMode = "input";
-  const draft = purchaseCart[0] || {
+  const draft = {
     date: todayInputValue(),
     outletLocationId: destinationLocations()[0]?.id || "",
     type: "PURCHASE",
     note: "",
+    ...purchaseCart[0], // Read a header from older saved carts only.
+    ...draftFields["purchase-add"]
   };
-  const inputRecords = visiblePurchaseRecords()
-    .slice()
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  const dashboardRecords = purchaseFilteredRecordList();
   return `
     <div class="page-head motion-fade">
       <div>
@@ -314,11 +259,11 @@ function renderPurchase() {
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
     ${purchaseMode==="input" ? `<section class="expense-overview">
-      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(purchaseRecordsTotal(purchaseRecordsForDate(todayInputValue())))}</strong></div>
-      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(purchaseRecordsTotal(purchaseRecordsForMonth(todayInputValue().slice(0,7))))}</strong></div>
+      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
+      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
     </section>` : ""}
     ${canViewPurchaseDashboard() ? renderPurchaseModeTabs() : `<section class="panel staff-note"><strong>Mode input ${roleLabel()}</strong><span class="muted">Anda bisa mencatat belanja dan melihat catatan belanja. Dashboard belanja hanya tampil untuk Admin.</span></section>`}
-    ${canViewPurchaseDashboard() && purchaseMode === "dashboard" ? renderPurchaseDashboardPage(dashboardRecords) : renderPurchaseInputPage(draft, inputRecords)}
+    ${canViewPurchaseDashboard() && purchaseMode === "dashboard" ? renderPurchaseDashboardPage() : renderPurchaseInputPage(draft)}
   `;
 }
 
@@ -331,8 +276,8 @@ function renderPurchaseModeTabs() {
   `;
 }
 
-function renderPurchaseInputPage(draft, records) {
-  const latestRecords = records.slice(0, 9);
+function renderPurchaseInputPage(draft) {
+
   return `
     <form id="purchase-add" class="purchase-input-form">
       <section class="panel purchase-entry-card">
@@ -407,6 +352,7 @@ function renderPurchaseInputPage(draft, records) {
             </div>
           </div>
         ${renderPurchaseCart()}
+        <p data-bill-summary class="muted"></p>
         <div class="purchase-total"><span>Total sementara</span><strong>${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}</strong></div>
         <div class="actions" style="margin-top: 12px;">
           <button class="btn" type="button" data-action="submit-purchase">Simpan Belanja</button>
@@ -419,17 +365,17 @@ function renderPurchaseInputPage(draft, records) {
       <div class="data-toolbar">
         <div>
           <h2 class="section-title">Catatan Belanja Terbaru</h2>
-          <p class="muted">${isAdmin() ? "9 transaksi terbaru dari semua user." : "9 transaksi terbaru yang Anda input."}</p>
+          <p class="muted">${isAdmin() ? "Semua pengguna · 9 nota per halaman." : "Nota Anda · 9 per halaman."}</p>
         </div>
       </div>
       <div class="purchase-record-list">
-        ${latestRecords.length ? latestRecords.map(renderPurchaseRecordCard).join("") : emptyState("Belum ada belanja", "Catatan belanja harian akan muncul di sini.")}
+        ${billList()}
       </div>
     </section>
   `;
 }
 
-function renderPurchaseDashboardPage(records) {
+function renderPurchaseDashboardPage() {
   const recordPeriodLabel = purchaseRecordPeriod === "month" ? purchaseFilterMonth : formatShortDate(purchaseFilterDate);
   const outletLabel = purchaseRecordOutletFilter === "all"
     ? "Semua outlet"
@@ -440,7 +386,7 @@ function renderPurchaseDashboardPage(records) {
       <div class="data-toolbar">
         <div>
           <h2 class="section-title">Catatan Belanja</h2>
-          <p class="muted">${escapeAttribute(outletLabel)} - ${escapeAttribute(recordPeriodLabel)}${purchaseRecordSearch ? ` - pencarian "${escapeAttribute(purchaseRecordSearch)}"` : ""}.</p>
+          <p class="muted">${escapeAttribute(outletLabel)} - ${escapeAttribute(recordPeriodLabel)}.</p>
         </div>
         <form id="purchase-record-filter-form" class="purchase-record-filter">
           <select name="recordOutlet">
@@ -455,24 +401,22 @@ function renderPurchaseDashboardPage(records) {
         </form>
       </div>
       <div class="purchase-record-list">
-        ${records.length ? records.map(renderPurchaseRecordCard).join("") : emptyState("Belum ada belanja", "Tidak ada catatan yang cocok dengan filter ini.")}
+        ${billList()}
       </div>
     </section>
   `;
 }
 
 function renderPurchaseDashboard() {
-  const dateRecords = purchaseRecordsForDate(purchaseFilterDate);
-  const monthRecords = purchaseRecordsForMonth(purchaseFilterMonth);
-  const selectedRecords = purchaseRecordsForSelectedPeriod();
-  const dateTotal = purchaseRecordsTotal(dateRecords);
-  const monthTotal = purchaseRecordsTotal(monthRecords);
-  const selectedTotal = purchaseRecordsTotal(selectedRecords);
-  const selectedRecordIds = new Set(selectedRecords.map((record) => record.id));
-  const selectedOutletTotals = purchaseOutletBreakdown(selectedRecords);
-  const monthOutletTotals = purchaseOutletBreakdown(monthRecords);
-  const itemTotals = purchaseTopItems(selectedRecordIds).slice(0, 5);
-  const trendRows = purchaseDailyTrend(purchaseFilterMonth);
+  const analytics=state.analytics;
+  const outlets=rows=>rows.map(row=>({...row,location:locationById(row.outlet)||{name:"Outlet lama"}}));
+  const dateTotal=policy.totals(analytics.day).total;
+  const monthTotal=policy.totals(analytics.month).total;
+  const selectedOutletTotals=outlets(analytics[purchaseDashboardPeriod]);
+  const selected=policy.totals(selectedOutletTotals);
+  const selectedTotal=selected.total;
+  const monthOutletTotals=outlets(analytics.month);
+  const itemTotals=analytics.top,trendRows=analytics.trend;
   const periodTitle = purchaseDashboardPeriod === "month" ? `Bulan ${purchaseFilterMonth}` : formatShortDate(purchaseFilterDate);
   return `
     <section class="panel purchase-filter-panel purchase-dashboard-controls">
@@ -498,8 +442,8 @@ function renderPurchaseDashboard() {
     <section class="grid cols-4 analytics-grid purchase-dashboard">
       <div class="stat"><span>Total terpilih</span><strong>${formatCurrency(selectedTotal)}</strong><small>${escapeAttribute(periodTitle)}</small></div>
       <div class="stat"><span>Bulan dipilih</span><strong>${formatCurrency(monthTotal)}</strong><small>${purchaseFilterMonth}</small></div>
-      <div class="stat accent"><span>Catatan terpilih</span><strong>${selectedRecords.length}</strong><small>${purchaseDashboardPeriod === "month" ? "Catatan bulan ini" : "Catatan hari ini"}</small></div>
-      <div class="stat"><span>Item terpilih</span><strong>${purchaseItemsCount(selectedRecords)}</strong><small>Rincian item dalam periode</small></div>
+      <div class="stat accent"><span>Catatan terpilih</span><strong>${selected.records}</strong><small>${purchaseDashboardPeriod === "month" ? "Catatan bulan ini" : "Catatan hari ini"}</small></div>
+      <div class="stat"><span>Item terpilih</span><strong>${selected.items}</strong><small>Rincian item dalam periode</small></div>
     </section>
     <section class="grid cols-2 purchase-chart-grid">
       <div class="panel">
@@ -531,7 +475,7 @@ function renderPurchaseDashboard() {
         <div class="purchase-insight-list">
           <div><span>Total hari</span><strong>${formatCurrency(dateTotal)}</strong></div>
           <div><span>Total bulan</span><strong>${formatCurrency(monthTotal)}</strong></div>
-          <div><span>Catatan tampil</span><strong>${purchaseFilteredRecordList().length}</strong></div>
+          <div><span>Catatan tampil</span><strong data-bill-count>${state.billing.total}</strong></div>
         </div>
       </div>
     </section>
@@ -599,18 +543,6 @@ function renderPurchaseOutletChart(rows) {
   `;
 }
 
-function purchaseTopItems(recordIds = null) {
-  const totals = new Map();
-  state.purchaseItems
-    .filter((item) => !recordIds || recordIds.has(item.purchaseId))
-    .forEach((item) => {
-    const product = item.productId ? productById(item.productId) : null;
-    const name = product ? product.name : item.freeName || "Item bebas";
-    totals.set(name, (totals.get(name) || 0) + Number(item.subtotal || 0));
-  });
-  return Array.from(totals, ([name, total]) => ({ name, total })).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
-}
-
 function renderPurchaseCart() {
   if (!purchaseCart.length) return `<div class="muted">Daftar masih kosong.</div>`;
   return `
@@ -650,11 +582,6 @@ function renderPurchaseCart() {
 function renderPurchaseRecordCard(record) {
   const outlet = locationById(record.outletLocationId);
   const user = state.users.find((item) => item.id === record.userId);
-  const items = purchaseItemsFor(record.id);
-  const rows = items.map((item) => {
-    const product = item.productId ? productById(item.productId) : null;
-    return `<div><span>${escapeAttribute(product ? product.name : item.freeName || "Item bebas")}</span><strong>${formatCurrency(item.subtotal)}</strong></div>`;
-  });
   return `
     <article class="card purchase-card">
       <div class="transaction-card-head">
@@ -662,7 +589,7 @@ function renderPurchaseRecordCard(record) {
           <span class="badge ${record.type === "ADJUSTMENT" ? "warn" : ""}">${record.type === "ADJUSTMENT" ? "Koreksi" : "Belanja"}</span>
           <strong>${escapeAttribute(record.id)}</strong>
         </div>
-        <strong>${formatCurrency(purchaseTotal(record.id))}</strong>
+        <strong>${formatCurrency(record.total)}</strong>
       </div>
       <div class="transaction-card-meta">
         <span>${formatShortDate(record.date)}</span>
@@ -670,26 +597,25 @@ function renderPurchaseRecordCard(record) {
         <span>${user ? escapeAttribute(user.name) : "-"}</span>
       </div>
       ${record.note ? `<div class="muted">${escapeAttribute(record.note)}</div>` : ""}
-      <div class="transaction-card-items">
-        ${rows.slice(0, 5).join("")}
-      </div>
-      ${rows.length > 5 ? `<div class="purchase-card-footer"><details class="transaction-card-detail purchase-card-more"><summary>Lihat selengkapnya (${rows.length - 5} item lain)</summary><div class="transaction-card-extra">${rows.slice(5).join("")}</div></details></div>` : ""}
+      <details data-bill="${escapeAttribute(record.id)}"><summary>Lihat ${record.itemCount} item</summary>
+        <div class="transaction-card-items">Memuat rincian…</div></details>
     </article>
   `;
 }
 
 function bindPurchase() {
+  bindBillDetails();
   document.querySelectorAll("[data-purchase-mode]").forEach((button) => {
     button.addEventListener("click", () => {
       purchaseMode = button.dataset.purchaseMode;
-      render();
+      loadBills();
     });
   });
   document.querySelectorAll("[data-purchase-period]").forEach((button) => {
     button.addEventListener("click", () => {
       purchaseDashboardPeriod = button.dataset.purchasePeriod;
       purchaseRecordPeriod = purchaseDashboardPeriod;
-      render();
+      loadBills();
     });
   });
   const filterForm = document.getElementById("purchase-filter-form");
@@ -699,17 +625,17 @@ function bindPurchase() {
       const form = new FormData(event.currentTarget);
       purchaseFilterDate = String(form.get("filterDate") || todayInputValue());
       purchaseFilterMonth = String(form.get("filterMonth") || purchaseFilterDate.slice(0, 7));
-      render();
+      loadBills();
     });
     filterForm.filterDate.addEventListener("change", () => {
       purchaseFilterDate = filterForm.filterDate.value || todayInputValue();
       if (purchaseDashboardPeriod === "day") purchaseRecordPeriod = "day";
-      render();
+      loadBills();
     });
     filterForm.filterMonth.addEventListener("change", () => {
       purchaseFilterMonth = filterForm.filterMonth.value || todayInputValue().slice(0, 7);
       if (purchaseDashboardPeriod === "month") purchaseRecordPeriod = "month";
-      render();
+      loadBills();
     });
   }
   const recordFilterForm = document.getElementById("purchase-record-filter-form");
@@ -718,7 +644,7 @@ function bindPurchase() {
       purchaseRecordOutletFilter = recordFilterForm.recordOutlet.value || "all";
       purchaseRecordPeriod = recordFilterForm.recordPeriod.value || "day";
       purchaseRecordSearch = recordFilterForm.recordSearch.value || "";
-      render();
+      loadBills();
     };
     recordFilterForm.addEventListener("submit", (event) => event.preventDefault());
     recordFilterForm.recordOutlet.addEventListener("change", applyRecordFilter);
@@ -728,12 +654,7 @@ function bindPurchase() {
       purchaseRecordPeriod = recordFilterForm.recordPeriod.value || "day";
       purchaseRecordSearch = recordFilterForm.recordSearch.value || "";
       clearTimeout(purchaseSearchDebounce);
-      purchaseSearchDebounce = setTimeout(()=>{
-        if (!recordFilterForm.isConnected) return;
-        const records=purchaseFilteredRecordList();
-        document.querySelector(".purchase-record-list").innerHTML=records.map(renderPurchaseRecordCard).join("") ||
-          emptyState("Belum ada belanja","Tidak ada catatan yang cocok dengan filter ini.");
-      },250);
+      purchaseSearchDebounce=setTimeout(()=>{if(recordFilterForm.isConnected) loadBills(1,true)},250);
     });
   }
   const resetFilter = document.querySelector('[data-action="reset-purchase-filter"]');
@@ -743,11 +664,18 @@ function bindPurchase() {
       purchaseFilterMonth = purchaseFilterDate.slice(0, 7);
       purchaseDashboardPeriod = "day";
       purchaseRecordPeriod = "day";
-      render();
+      loadBills();
     });
   }
   const formElement = document.getElementById("purchase-add");
   if (!formElement) return;
+  const syncHeader=()=>{
+    const header=purchaseCartHeaderFromForm(formElement);
+    const summary=document.querySelector("[data-bill-summary]");
+    if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,header.date,header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
+  };
+  formElement.addEventListener("input",syncHeader);
+  syncHeader();
   const updateUnitLock = () => updatePurchaseUnitLock(formElement);
   updateUnitLock();
   formElement.itemName.addEventListener("input", updateUnitLock);
@@ -773,7 +701,7 @@ function bindPurchase() {
     if (header.type === "ADJUSTMENT" && quantity === 0) return toast("Jumlah koreksi tidak boleh 0.");
     if (!Number.isFinite(quantity) || !Number.isFinite(unitPrice)) return toast("Jumlah dan harga harus angka valid.");
     if (!canUsePurchaseCartHeader(header)) return;
-    delete draftFields["purchase-add"];
+    draftFields["purchase-add"]=header;
     purchaseCart.push(item);
     render();
     const nextItemInput = document.querySelector('#purchase-add input[name="itemName"]');
@@ -819,12 +747,16 @@ async function submitPurchase() {
   if (!pendingWrite && cartIssue(route)) return toast(cartIssue(route));
   if (saving) return;
   if (!purchaseCart.length) return toast("Daftar belanja masih kosong.");
-  const first = purchaseCart[0];
+  const form=document.querySelector("#purchase-add");
+  if (!form.date.value || !form.date.reportValidity()) return toast("Pilih tanggal nota.");
+  const first=purchaseCartHeaderFromForm(form);
+  if(first.type==="PURCHASE" && purchaseCart.some(i=>i.quantity<=0 || i.unitPrice<0)) return toast("Periksa jumlah dan harga belanja normal.");
+  if(!canUsePurchaseCartHeader(first)) return;
   const outlet = locationById(first.outletLocationId);
   if (!outlet || outlet.type !== "DESTINATION") return toast("Outlet wajib memakai lokasi tujuan.");
   if (
     !(await confirmAction(
-      (reviews.has(route) ? "Data berubah. Sudah meninjau draft dengan stok terbaru? " : "") + `Simpan ${purchaseCart.length} item ${first.type === "ADJUSTMENT" ? "koreksi" : "belanja"} dengan total ${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}?`,
+      (reviews.has(route) ? "Data berubah. Sudah meninjau draft dengan stok terbaru? " : "") + `${outlet.name} · ${first.date} · ${first.note || "Tanpa catatan"}\nSimpan ${purchaseCart.length} item ${first.type === "ADJUSTMENT" ? "koreksi" : "belanja"} dengan total ${formatCurrency(purchaseCart.reduce((sum, item) => sum + item.subtotal, 0))}?`,
     ))
   )
     return;
