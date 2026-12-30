@@ -3,7 +3,7 @@ function renderHistory() {
     <div class="page-head motion-fade">
       <div>
         <h1>Riwayat Transaksi</h1>
-        <p>Telusuri transaksi atau pergerakan barang berdasarkan tanggal.</p>
+        <p>Telusuri pergerakan stok berdasarkan tanggal.</p>
       </div>
     </div>
     <div class="tabs">
@@ -80,7 +80,6 @@ function renderTransactionCard(trx) {
     <article class="card transaction-card">
       <div class="transaction-card-head">
         <div class="transaction-card-title">
-          <strong>${escapeAttribute(trx.id)}</strong>
           <span class="badge ${trx.type === "OUTBOUND" ? "warn" : ""}">${trx.type === "INBOUND" ? "Masuk" : "Keluar"}</span>
         </div>
         <button class="btn secondary small" data-share-trx="${escapeAttribute(trx.id)}">Bagikan via WA</button>
@@ -91,7 +90,7 @@ function renderTransactionCard(trx) {
         <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
       </div>
       <div class="transaction-card-items">
-        ${renderGroups(visibleGroups)}
+        ${renderGroups(visibleGroups, groups.length > 1 || Boolean(trx.reason))}
         ${hiddenGroups.length ? `
           <details class="transaction-card-detail">
             <summary>Lihat selengkapnya (${items.length - 5} item lain)</summary>
@@ -99,6 +98,7 @@ function renderTransactionCard(trx) {
           </details>
         ` : ""}
       </div>
+      <div class="transaction-reference">ID ${escapeAttribute(trx.id)}</div>
     </article>
   `;
 }

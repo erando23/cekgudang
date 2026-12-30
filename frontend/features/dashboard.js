@@ -37,7 +37,7 @@ function renderDashboard() {
     </button>`;
   return `
     <div class="daily">
-      ${stockTime()}
+
       <form id="stock-lookup" role="search">
         ${icons.search}
         <input data-slot="input" type="search" aria-label="Cari stok" name="query"
@@ -62,6 +62,7 @@ function renderDashboard() {
         ${dashboardButton("purchase","Belanja")}
         <button data-slot="button" data-variant="outline" data-stock-filter="all">${icons.warehouse}Cek stok</button>
       </div>
+      ${stockTime()}
       <div class="daily-lists">
         ${dashboardCard("Perlu diisi ulang",
           '<button data-slot="button" data-variant="link" data-stock-filter="alert">Lihat semua</button>',
@@ -101,7 +102,7 @@ function renderRecentRow(trx) {
       <span>${escapeAttribute(name)}${items.length > 1 ? " dan "+(items.length-1)+" lainnya" : ""}
         <small>${amount} · ${formatDate(trx.createdAt)}</small>
       </span>
-      <span data-slot="badge" data-inbound="${inbound}">${inbound ? "Masuk" : "Keluar"} ⌄</span>
+      <span data-slot="badge" data-inbound="${inbound}">${inbound ? "Masuk" : "Keluar"}</span>
     </summary>${renderTransactionCard(trx)}
   </details>`;
 }

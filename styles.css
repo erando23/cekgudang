@@ -107,3 +107,82 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
 }
 #outbound-stock:empty { display:none }
 #outbound-add .quantity-control button:disabled { opacity:.5; cursor:not-allowed }
+
+/* Phone layout */
+@media (max-width: 600px) {
+  body {font-size:15px}
+  body :is(button, .btn, summary, [data-slot=button]) {min-height:44px;min-width:44px}
+  body :is(small,label,.badge,.muted,.stock-time,.bottom-nav button,.bottom-nav span,[data-slot=badge],.stock-metric span,.btn.small) {font-size:13px}
+  body .field label {font-size:14px;font-weight:650}
+  body :is(input,textarea,select) {border-color:var(--border-strong);border-radius:12px}
+  body .content {padding-inline:14px}
+  .content .page-head:not(:has(.actions)) {background:none;border:0;box-shadow:none;padding:4px 1px;gap:6px;margin-bottom:14px}
+  .content .page-head p {font-size:14px;line-height:1.45;margin-top:6px}
+  .content .page-head h1 {letter-spacing:-.035em;font-size:25px}
+  .content .section-title {font-size:18px;letter-spacing:-.025em}
+  body .login-page {align-items:center;padding:20px 16px 7dvh;background:radial-gradient(ellipse at 15% 0%,var(--primary-soft),transparent 68%),var(--bg)}
+  .login-page .login-panel {padding:26px 22px;border-radius:24px}
+  #login-form {gap:20px}
+  #login-form input {border-color:color-mix(in srgb,var(--muted) 46%,var(--card))}
+  #login-form .btn {min-height:52px}
+  .daily .stock-overview .stock-metric {display:flex;align-items:center;justify-content:space-between;padding:12px 10px;min-height:60px;gap:4px}
+  .daily .stock-overview .stock-metric span {font-size:13px;line-height:1.25;text-align:left}
+  .daily .stock-overview .stock-metric strong {font-size:21px;margin:0}
+  .daily .stock-time {margin:0}
+  .daily-transaction summary [data-inbound] {white-space:nowrap}
+  .daily-transaction summary [data-inbound]::after {content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 3px 6px}
+  .daily-transaction[open] summary [data-inbound]::after {transform:rotate(225deg);margin-bottom:0}
+  .content .tabs,.accounts > .account-tools:first-child {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;width:100%;padding:4px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:15px;box-shadow:none}
+  .content .tabs button,.accounts .account-tools [data-tab] {background:none;color:var(--muted);border:0;padding:5px 2px;font-weight:600;box-shadow:none;white-space:normal}
+  .content .tabs .active,.accounts .account-tools [data-tab]:not(.secondary) {background:var(--card);color:var(--accent-text);box-shadow:0 2px 5px #153c4021;border-radius:11px;font-weight:750}
+  .content .transaction-card-head {display:flex;align-items:center;justify-content:space-between;flex-direction:row}
+  .transaction-card .transaction-location-items div {font-size:17px;font-weight:650}
+  .transaction-card .transaction-location-items strong {color:var(--accent-text)}
+  .transaction-reference {font-size:13px;color:var(--muted);overflow-wrap:anywhere;margin-top:14px}
+  .content .transaction-card-meta {font-size:14px}
+  .accounts article .account-tools {gap:4px;background:var(--bg);border-radius:12px;padding:3px}
+  .accounts article .account-tools .btn {background:none;border:none;box-shadow:none;font-weight:550;color:var(--accent-text);min-height:44px;padding:4px}
+  .accounts article .account-tools .danger {color:var(--danger)}
+  .accounts article[data-id] {padding-block:18px;gap:12px}
+  .accounts .account-identity strong {font-size:17px}
+  .account-identity > span {float:left;display:grid;place-items:center;width:42px;height:42px;margin-right:10px;background:var(--primary-soft);color:var(--accent-text);border-radius:50%;font-weight:750;font-size:18px}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) {grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:6px 12px 10px;align-items:center;gap:3px 8px}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) td {padding:2px 0;font-size:14px}
+  [data-page=master] .data-panel tr:has(.product-link) td:first-child {grid-column:1;grid-row:1}
+  [data-page=master] .data-panel tr:has(.product-link) td:has(.badge) {grid-column:2;grid-row:1;text-align:right}
+  [data-page=master] .product-link {font-size:17px;text-align:left;overflow-wrap:anywhere}
+  [data-page=master] .product-link + .muted {display:none}
+  [data-page=master] .data-panel td:nth-child(2) {font-weight:700}
+  [data-page=master] .table-actions {justify-content:flex-end;border-top:1px solid var(--border);padding-top:6px;margin-top:4px}
+  [data-page=master] .table-actions .icon-btn {box-shadow:none;border:none;background:var(--bg)}
+  [data-page=master] .table-actions .soft {color:var(--accent-text)}
+  [data-page=purchase] .page-head {position:relative}
+  [data-page=purchase] .page-head h1 {padding-right:95px}
+  [data-page=purchase] .page-head > .badge {position:absolute;right:0;top:4px;max-width:100px}
+  [data-page=purchase] .expense-overview {gap:8px;margin-bottom:10px}
+  [data-page=purchase] .expense-overview > div {padding:12px 14px;background:var(--primary-soft);color:var(--accent-text);border:0}
+  #purchase-add .purchase-header-grid,#purchase-add .quick-purchase-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
+  #purchase-add .quick-purchase-grid > * {grid-column:1/-1}
+  #purchase-add .purchase-card-head {gap:10px;margin-bottom:12px}
+  #purchase-add .purchase-head-actions {width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #purchase-add .purchase-head-actions .btn {width:100%;padding-inline:3px;min-height:44px;border:1px solid var(--border-strong);background:var(--card);color:var(--accent-text)}
+  #purchase-add .purchase-card-head .muted {font-size:14px;line-height:1.45}
+  .content :is(#inbound-add,#outbound-add) .muted {font-size:14px;line-height:1.5;color:var(--muted)}
+  .content :is(#inbound-add,#outbound-add) {gap:16px}
+  .content :is(#inbound-add,#outbound-add) .btn {min-height:50px}
+}
+.account-identity > span {text-transform:uppercase}
+@media(min-width:601px){.account-identity > span {display:none}}
+
+@media(max-width:600px) {
+  body .mobile-bar .btn[data-action=logout] {min-height:44px;height:auto}
+  .login-page .brand-subtitle,.stock-bell b,.daily .quick-head button[data-slot],.content .purchase-total span,.daily strong:not(.stock-metric strong,.mobile-bar strong) {font-size: max(13px, 1em)}
+  .transaction-card .transaction-location-items div strong {font-size:17px}
+  [data-page=master] .master-search [data-action=clear-master-search] {padding-inline:4px;white-space:nowrap;font-size:14px}
+  #purchase-add .purchase-header-grid select {padding-inline:6px}
+  #purchase-add .purchase-header-grid input {padding-inline:8px}
+  .daily .quick-head button[data-slot] {font-size:13px}
+}
+@media(max-width:374px){
+  #purchase-add .purchase-header-grid {grid-template-columns:1fr}
+}

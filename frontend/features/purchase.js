@@ -276,7 +276,7 @@ function renderPurchase() {
     <div class="page-head motion-fade">
       <div>
         <h1>Belanja Harian</h1>
-        <p>Catat pengeluaran per outlet tanpa mengubah stok gudang. Item master barang akan menjadi referensi harga beli terakhir.</p>
+        <p>Belanja tidak mengubah stok. Harga barang menjadi acuan pembelian berikutnya.</p>
       </div>
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
@@ -306,8 +306,8 @@ function renderPurchaseInputPage(draft) {
       <section class="panel purchase-entry-card">
         <div class="purchase-card-head">
           <div>
-            <h2 class="section-title">Input Belanja</h2>
-            <p class="muted">Tanggal, outlet, jenis, dan catatan dipakai untuk semua item dalam satu nota.</p>
+            <h2 class="section-title">Rincian nota</h2>
+            <p class="muted">Berlaku untuk semua item di nota ini.</p>
           </div>
         </div>
           <div class="purchase-header-grid">
@@ -336,13 +336,13 @@ function renderPurchaseInputPage(draft) {
         <div class="panel purchase-entry-card">
           <div class="purchase-card-head">
             <div>
-              <h2 class="section-title">Tambah Item</h2>
+              <h2 class="section-title">Tambah Item <span class="badge">${purchaseCart.length} item</span></h2>
               <p class="muted">CSV: nama, qty, satuan, harga.</p>
             </div>
             <div class="purchase-head-actions">
               <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv">Template CSV</a>
               <label class="btn secondary small file-btn">Upload CSV<input id="purchase-csv-upload" type="file" accept=".csv,text/csv" /></label>
-              <span class="badge">${purchaseCart.length} item</span>
+
             </div>
           </div>
           <div class="purchase-item-grid quick-purchase-grid">
@@ -698,7 +698,7 @@ function bindPurchase() {
   const syncHeader=()=>{
     const header=forms.purchaseCartHeaderFromForm(formElement);
     const summary=document.querySelector("[data-bill-summary]");
-    if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,header.date,header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
+    if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,header.date && new Date(header.date+"T12:00:00").toLocaleDateString(undefined,{day:"2-digit",month:"2-digit",year:"numeric"}),header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
   };
   formElement.addEventListener("input",syncHeader);
   syncHeader();

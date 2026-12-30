@@ -5,12 +5,12 @@ function renderOutbound() {
     <div class="page-head motion-fade">
       <div>
         <h1>Barang Keluar</h1>
-        <p>Distribusikan stok ke dapur atau cabang dengan validasi stok lokasi.</p>
+        <p>Kirim stok ke dapur atau cabang.</p>
       </div>
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">Tambah ke Daftar</h2>
+        <h2 class="section-title">Rincian barang</h2>
         <form id="outbound-add" class="grid">
           <div class="form-grid">
             <div class="field">
@@ -41,7 +41,7 @@ function renderOutbound() {
         <h2 class="section-title">Daftar Barang Keluar</h2>
         ${renderCart(outboundCart, "outbound")}
         <div class="actions" style="margin-top: 12px;">
-          <button class="btn" data-action="submit-outbound">Simpan barang Keluar</button>
+          <button class="btn" data-action="submit-outbound">Simpan Barang Keluar</button>
           <button class="btn ghost" data-action="clear-outbound">Kosongkan</button>
         </div>
       </div>

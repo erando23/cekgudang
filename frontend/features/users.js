@@ -38,7 +38,7 @@ function bindUsers(root) {
     list.innerHTML = `<div class="account-tools"><strong>${active} aktif · ${users.length-active} nonaktif</strong>
       <button class="btn" data-action="create">+ Tambah pengguna</button></div>
       ${users.map(u => `<article data-id="${u.id}">
-        <div><strong>${esc(u.name)}</strong> ${u.id === session.userId ? "(Anda)" : ""}
+        <div class="account-identity"><span aria-hidden="true">${esc(Array.from(u.name.trim())[0] || "?")}</span><strong>${esc(u.name)}</strong> ${u.id === session.userId ? "(Anda)" : ""}
           <div class="muted">@${esc(u.username)} · ${roleLabel(u.role)}</div></div>
         <b class="${u.active ? "enabled" : "disabled"}">${u.active ? "Aktif" : "Nonaktif"}</b>
         <div class="account-tools">${["edit","password",...(u.active ? ["revoke","deactivate"] : ["activate"])].map(action =>
