@@ -2,7 +2,7 @@ function renderHistory() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Riwayat Transaksi</h1>
+        <h1>${pageSymbol("history")}Riwayat Transaksi</h1>
         <p>Telusuri pergerakan stok berdasarkan tanggal.</p>
       </div>
     </div>

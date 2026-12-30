@@ -56,11 +56,11 @@ function renderDashboard() {
         ${metric("Keluar hari ini", state.dashboard?.todayOutbound ?? 0, "OUTBOUND", "outbound")}
       </div>
       <div class="quick-head"><h2>Akses cepat</h2>
-        <button data-slot="button" data-variant="link" data-action="share-stock">Bagikan stok via WA ↗</button>
+        <button data-slot="button" data-variant="link" data-action="share-stock">Bagikan via WA ↗</button>
       </div>
       <div class="quick-links">
-        ${dashboardButton("inbound","Barang masuk","default")}
-        ${dashboardButton("outbound","Barang keluar")}
+        ${dashboardButton("inbound","Masuk","default")}
+        ${dashboardButton("outbound","Keluar")}
         ${dashboardButton("purchase","Belanja")}
         <button data-slot="button" data-variant="outline" data-stock-filter="all">${icons.warehouse}Cek stok</button>
       </div>

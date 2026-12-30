@@ -214,7 +214,7 @@ function render() {
   if (!canAccessRoute(route)) route = "dashboard";
   app.innerHTML = `
     <div class="mobile-bar">
-      <strong>Cek Gudang<small data-network></small></strong>
+      <strong>${stockMark()}Cek Gudang<small data-network></small></strong>
       <button class="btn small secondary" data-action="logout">Keluar akun</button>
       <button class="icon-btn" data-action="toggle-theme" title="Mode gelap" aria-label="Mode gelap" aria-pressed="${theme==="dark"}">${theme === "dark" ? icons.sun : icons.moon}</button>
     </div>
@@ -222,7 +222,7 @@ function render() {
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
-          <div class="brand-mark">CG</div>
+          ${stockMark()}
           <div>
             <div class="brand-title">Cek Gudang</div>
             <div class="brand-subtitle">Inventaris Cafe</div><small data-network></small>

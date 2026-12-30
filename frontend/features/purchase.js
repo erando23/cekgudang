@@ -275,8 +275,8 @@ function renderPurchase() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Belanja Harian</h1>
-        <p>Stok tetap. Harga menjadi acuan beli berikutnya.</p>
+        <h1>${pageSymbol("purchase")}Belanja Harian</h1>
+        <p>Belanja tidak mengubah stok gudang.</p>
       </div>
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
@@ -371,7 +371,7 @@ function renderPurchaseInputPage(draft) {
           <div class="purchase-card-head">
             <div>
               <h2 class="section-title">Daftar Sementara</h2>
-              <p class="muted">Periksa item sebelum disimpan sebagai catatan belanja.</p>
+              <p class="muted">Periksa item sebelum menyimpan nota.</p>
             </div>
           </div>
         ${renderPurchaseCart()}

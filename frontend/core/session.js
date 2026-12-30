@@ -169,12 +169,13 @@ function renderLogin() {
     <main class="login-page">
       <section class="login-panel">
         <div class="brand">
-          <div class="brand-mark">CG</div>
+          ${stockMark()}
           <div>
             <div class="brand-title">Cek Gudang Cafe</div>
             <div class="brand-subtitle">Manajemen stok</div>
           </div>
         </div>
+        ${cafeScene()}
         <h1>Masuk ke akun</h1>
         <p>Gunakan akun yang diberikan oleh admin.</p>
         <form id="login-form" class="grid" style="margin-top: 18px;">

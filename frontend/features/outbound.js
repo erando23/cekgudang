@@ -4,13 +4,13 @@ function renderOutbound() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Barang Keluar</h1>
+        <h1>${pageSymbol("outbound")}Barang Keluar</h1>
         <p>Kirim stok ke dapur atau cabang.</p>
       </div>
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">${icons.outbound} Rincian barang</h2>
+        <h2 class="section-title">Rincian barang</h2>
         <form id="outbound-add" class="grid">
           <div class="form-grid">
             <div class="field">

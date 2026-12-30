@@ -25,13 +25,13 @@ const icons = {
   dashboard:
     "<svg viewBox='0 0 24 24' aria-hidden='true'><rect x='3' y='3' width='7' height='8' rx='2'></rect><rect x='14' y='3' width='7' height='5' rx='2'></rect><rect x='14' y='12' width='7' height='9' rx='2'></rect><rect x='3' y='15' width='7' height='6' rx='2'></rect></svg>",
   inbound:
-    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M12 5v14'></path><path d='M5 12h14'></path><path d='M4 19h16'></path></svg>",
+    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M12 3v12m-5-5 5 5 5-5'/></svg>",
   outbound:
-    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12h14'></path><path d='m13 6 6 6-6 6'></path><path d='M4 19h16'></path></svg>",
+    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M12 15V3m-5 5 5-5 5 5'/></svg>",
   history:
     "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M3 12a9 9 0 1 0 3-6.7'></path><path d='M3 4v5h5'></path><path d='M12 7v5l3 2'></path></svg>",
   purchase:
-    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M6 2v20'></path><path d='M18 6a4 4 0 0 0-4-4h-3a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6h-3a4 4 0 0 1-4-4'></path></svg>",
+    "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 7h16l1 14H3L4 7Zm4 2V6a4 4 0 0 1 8 0v3'/></svg>",
   master:
     "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 7h16'></path><path d='M4 12h16'></path><path d='M4 17h16'></path><circle cx='8' cy='7' r='1'></circle><circle cx='8' cy='12' r='1'></circle><circle cx='8' cy='17' r='1'></circle></svg>",
   warehouse:

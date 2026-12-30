@@ -2,25 +2,26 @@ function renderInbound() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Barang Masuk</h1>
+        <h1>${pageSymbol("inbound")}Barang Masuk</h1>
         <p>Catat satu atau beberapa barang per transaksi.</p>
       </div>
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">${icons.inbound} Rincian barang</h2>
+        <h2 class="section-title">Rincian barang</h2>
         <form id="inbound-add" class="grid">
           <div class="form-grid">
             <div class="field">
               <label>Barang</label>
               ${productPickerHtml({ id: "inbound-product-options" })}
+              <small class="muted">Lokasi mengikuti data barang.</small>
             </div>
             <div class="field">
               <label>Jumlah</label>
               <input name="quantity" type="number" min="1" value="1" required />
             </div>
           </div>
-          <small class="muted">Lokasi otomatis mengikuti data barang.</small>
+
           <button class="btn" type="submit">Tambah ke Daftar</button>
         </form>
       </div>

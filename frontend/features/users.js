@@ -10,7 +10,7 @@ function bindUsers(root) {
   let tab = "accounts";
   let cursor;
   const previous = [];
-  root.innerHTML = `<h1 class="account-title">Pengguna</h1><div class="account-tools">${Object.entries(tabs).map(([key,label]) =>
+  root.innerHTML = `<h1 class="account-title">${pageSymbol("users")}Pengguna</h1><div class="account-tools">${Object.entries(tabs).map(([key,label]) =>
     `<button class="btn small" data-tab="${key}">${label}</button>`).join("")}</div>
     <p role="alert"></p><div data-list></div>
     <dialog aria-labelledby="account-title"><form></form></dialog>`;

@@ -5,6 +5,7 @@ const join=files=>files.map(file=>fs.readFileSync(path.join(__dirname,file),"utf
 module.exports={
   "app.js":join([
     "frontend/core/state.js",
+    "frontend/components/visuals.js",
     "frontend/core/drafts.js",
     "frontend/core/sync.js",
     "frontend/core/session.js",
@@ -21,5 +22,5 @@ module.exports={
     "frontend/features/history.js",
     "app.js"
   ]),
-  "styles.css":join(["frontend/theme.css","frontend/components.css","frontend/responsive.css","styles.css"])
+  "styles.css":join(["frontend/theme.css","frontend/components.css","frontend/responsive.css","styles.css","frontend/bright.css"])
 };

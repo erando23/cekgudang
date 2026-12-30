@@ -116,7 +116,7 @@ function renderMaster() {
   return `
     <div class="page-head motion-fade">
       <div>
-        <h1>Stok barang</h1>
+        <h1>${pageSymbol("warehouse")}Stok barang</h1>
 
       </div>
       <div class="actions">

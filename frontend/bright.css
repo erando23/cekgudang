@@ -1,0 +1,169 @@
+/* Bright palette. Dark mode keeps separate surface and contrast tokens. */
+:root:not([data-theme=dark]) {
+  --bg:#f3f7ff; --bg-secondary:#e8efff; --input:#fff; --sidebar:#fff;
+  --primary:#2854ed; --primary-hover:#183dc5; --primary-soft:#e6eeff;
+  --accent-text:#2146cb; --text:#14244b; --muted:#506080; --info:#2854ed;
+  --border:#dce5f6; --border-strong:#b6c6e2; --danger:#b62749;
+  --success:#067153; --warning-text:#884000; --warning:#ffbb33;
+  --shadow:0 3px 10px #1945a009; --shadow-hover:0 12px 36px #193c930f;
+  --ring:0 0 0 4px #446fff22;
+}
+:root {--mint:#d3f8e9;--mango:#ffedbd;--lilac:#eee6ff;--berry:#ffe3eb}
+:root[data-theme=dark] {--mint:#133d38;--mango:#493615;--lilac:#343259;--berry:#472935}
+body {font-family:Inter,system-ui,sans-serif}
+body :is(h1,h2,.section-title,.brand-title) {font-family:"Plus Jakarta Sans",Inter,sans-serif}
+body .btn {font-weight:650;box-shadow:none}
+body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px #244be220}
+.stock-mark,.cafe-scene {stroke:none;flex:none}
+.stock-mark {height:40px;width:40px}
+.cafe-scene {display:block;width:100%;height:auto;background:linear-gradient(#bfeaff,#e1f7ff 85%,#b2eddf 85%);border-radius:18px;margin:0 0 22px}
+.login-page {background:radial-gradient(ellipse at 85% 8%,#ffdc751f,transparent 50%),linear-gradient(150deg,var(--primary-soft),var(--bg) 55%,var(--mint))}
+.login-page .login-panel {padding:24px;border-radius:28px;box-shadow:0 12px 42px #1839b00f}
+.login-page .login-panel .brand {border:none;margin:0 0 18px;padding:0;gap:12px}
+.login-panel .brand .brand-title {font-size:18px;letter-spacing:-.5px;font-weight:800}
+.login-panel .brand .brand-subtitle {font-size:13px;color:var(--muted)}
+.login-panel h1 {letter-spacing:-.04em}
+.login-panel #login-form {gap:16px}
+.login-panel #login-form .btn {border-radius:14px}
+.login-panel p {font-size:14px}
+.page-symbol {display:inline-grid;place-items:center;vertical-align:middle;width:38px;height:38px;margin-right:10px;border-radius:13px;background:var(--primary-soft);color:var(--accent-text)}
+.page-symbol svg {width:22px;height:22px}
+[data-page=inbound] .page-symbol {background:var(--mint);color:var(--success)}
+[data-page=outbound] .page-symbol {background:var(--mango);color:var(--warning-text)}
+[data-page=purchase] .page-symbol,.account-title .page-symbol {background:var(--lilac);color:#7443da}
+:root[data-theme=dark] :is(.account-title,[data-page=purchase]) .page-symbol {color:#cfbfff}
+@media(max-width:980px){
+  .mobile-bar strong::before {display:none}
+  .mobile-bar strong {display:grid;grid-template-columns:auto 1fr;column-gap:10px;font-weight:800;letter-spacing:-.4px}
+  .mobile-bar .stock-mark {grid-row:span 2;width:36px;height:36px;align-self:center}
+  .mobile-bar [data-network] {letter-spacing:0}
+  .mobile-bar [data-network]::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:currentColor}
+  body .mobile-bar .icon-btn {background:var(--bg);border-radius:14px;color:var(--text)}
+  .bottom-nav {box-shadow:0 -6px 24px #15286409}
+  .bottom-nav button.active {color:var(--primary);background:none;font-weight:750}
+  .bottom-nav button.active:not([data-sheet=record]) svg {width:42px;height:31px;padding:5px 10px;background:var(--primary-soft);border-radius:18px}
+  .bottom-nav button[data-sheet=record] svg {border-radius:50%}
+}
+@media(max-width:600px){
+  body .content {padding-inline:16px}
+  .content .page-head h1,.account-title,.content .topbar-title h1 {letter-spacing:-.04em;font-size:25px;line-height:1.25}
+  .content .page-head h1,.account-title {display:flex;align-items:center}
+  .content .page-head:not(:has(.actions)) {padding:0;margin:2px 0 16px}
+  .content :is(.panel,.card), .daily [data-slot=card] {border-radius:20px;box-shadow:var(--shadow)}
+  .content .panel:not(.data-panel,.accounts) {padding:18px}
+  .content .field {gap:7px}
+  .content .field :is(input,select,textarea),#login-form input {border:1px solid var(--border-strong);border-radius:13px}
+  .content .field :is(input,select,textarea):focus,#login-form input:focus {border-color:var(--primary)}
+  .content .quantity-control {gap:7px}
+  .content .quantity-control button {border-radius:13px;color:var(--accent-text)}
+  .content .section-title {letter-spacing:-.035em;font-weight:750}
+  .content .stock-time {font-size:13px}
+  .content .stock-time button {color:var(--accent-text)}
+  .content .tabs,.accounts > .account-tools:first-of-type {border:none;background:var(--bg-secondary);padding:4px}
+  .content .tabs .active,.accounts .account-tools [data-tab]:not(.secondary) {color:var(--accent-text);box-shadow:0 2px 6px #19317616}
+  .content .badge,.transaction-card .badge {font-size:13px;line-height:1.3;padding:5px 10px;font-weight:650}
+  .content .badge:not(.danger,.warn) {background:var(--mint);color:var(--success)}
+  .content .badge.warn {background:var(--mango)}
+  .content .badge.danger {background:var(--berry)}
+  .content .panel:has([data-action^=submit-]:disabled) .actions .btn:disabled {background:var(--bg);color:var(--muted)}
+  .content :is(#inbound-add,#outbound-add) {gap:16px}
+  .content #inbound-add .field small.muted {font-size:14px;color:var(--muted)}
+  .content #outbound-add .form-grid {gap:16px}
+  .content #outbound-add .form-grid:first-child {background:var(--bg);padding:12px;border-radius:16px;gap:10px}
+  .content :is(#inbound-add,#outbound-add) .btn {border-radius:14px}
+  .content:is([data-page=inbound],[data-page=outbound]) .panel:last-child .section-title {margin-bottom:8px}
+  .content:is([data-page=inbound],[data-page=outbound]) .panel:last-child > div.muted {font-size:14px;color:var(--muted)}
+  .content .page-head p {line-height:1.45;margin-top:8px}
+  .daily #stock-lookup {padding:5px 5px 5px 13px;gap:8px;border-radius:17px}
+  .daily #stock-lookup input {font-size:15px}
+  .daily #stock-lookup button {border-radius:12px;padding-inline:12px}
+  .daily .stock-overview {background:none;box-shadow:none;border:none;gap:8px;overflow:visible}
+  .daily .stock-overview .stock-metric {border:0;border-radius:16px;min-height:62px;gap:5px;padding:11px;box-shadow:none}
+  .daily .stock-overview .stock-metric[data-stock-filter=all] {background:var(--primary);color:var(--on-primary)}
+  .daily .stock-overview .stock-metric[data-stock-filter=low][data-zero=false] {background:var(--mango);box-shadow:none}
+  .daily .stock-overview .stock-metric[data-stock-filter=safe] {background:var(--mint)}
+  .daily .stock-overview .stock-metric[data-stock-filter=empty] {background:var(--berry)}
+  .daily .stock-overview .stock-metric[data-stock-filter][data-zero=true] {background:var(--card);color:var(--muted)}
+  .daily .stock-overview .stock-metric span,.daily .stock-overview .stock-metric span svg {color:inherit}
+  .daily .stock-overview .stock-metric strong {font-size:24px}
+  .daily .stock-overview .stock-metric[data-today] {background:transparent;min-height:44px;padding-block:3px;color:var(--muted)}
+  .daily .stock-overview .stock-metric[data-today] strong {font-size:17px}
+  .daily .quick-head {margin-top:-8px}
+  .daily .quick-links {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  .daily .quick-links [data-slot=button] {flex-direction:column;padding:5px 0 2px;border:0;gap:7px;background:transparent;color:var(--text);font-size:13px;font-weight:600;line-height:1.23;white-space:normal;justify-content:flex-start}
+  .daily .quick-links button svg {width:46px;height:46px;padding:12px;border-radius:16px;background:var(--primary-soft);color:var(--accent-text)}
+  .daily .quick-links button[data-route=inbound] svg {background:var(--mint);color:var(--success)}
+  .daily .quick-links button[data-route=outbound] svg {background:var(--mango);color:var(--warning-text)}
+  .daily .quick-links button[data-route=purchase] svg {background:var(--lilac);color:var(--accent-text)}
+  .daily [data-slot=card-header] {padding:8px 16px}
+  .daily [data-slot=card-header] button {color:var(--accent-text)}
+  .daily .daily-row {padding:14px 16px}
+  .content .range-bar {gap:8px 2px}
+  .content .range-bar button {font-size:13px;border-radius:20px}
+  .content .range-bar button[aria-pressed=false] {color:var(--muted)}
+  .content .range-bar .local-date {margin-right:6px}
+  .content .transaction-card {padding:14px 17px}
+  .content .transaction-card-meta {color:var(--text);font-weight:500;line-height:1.5}
+  .content .transaction-reference {font-size:13px;font-variant-numeric:tabular-nums}
+  .content .transaction-location-items div strong {color:var(--accent-text)}
+  .content .transaction-location-items div {font-size:20px}
+  .accounts article[data-id] .account-tools .btn {font-size:14px;border-radius:10px;background:var(--bg);color:var(--accent-text);font-weight:600}
+  .accounts article[data-id] .account-tools .btn.danger {color:var(--danger);background:var(--bg)}
+  .accounts article[data-id] .account-tools {gap:7px;border:none;padding:0}
+  .accounts article[data-id] {padding:16px;gap:15px;box-shadow:var(--shadow)}
+  .accounts article[data-id] b.enabled {background:var(--mint)}
+  .accounts article[data-id] .account-identity > span {border-radius:50%}
+  .accounts article:nth-of-type(3n+2) .account-identity > span {background:var(--mango);color:var(--warning-text)}
+  .accounts article:nth-of-type(3n) .account-identity > span {background:var(--lilac);color:var(--accent-text)}
+}
+@media(max-width:600px) {
+  [data-page=master] .page-head .actions {margin-block:2px 5px;gap:8px}
+  [data-page=master] .page-head .actions button.btn {font-size:13px;border-radius:12px}
+  [data-page=master] .data-panel .data-toolbar {padding:10px;border-radius:17px;box-shadow:var(--shadow)}
+  [data-page=master] .master-search {gap:8px}
+  [data-page=master] .master-search input {border-radius:12px}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) {border-radius:17px;padding:8px 14px 13px;gap:4px 8px}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) td:nth-child(2) {font-size:16px;color:var(--text)}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) td:nth-child(3) {text-align:right;padding-top:4px;color:var(--muted)}
+  [data-page=master] .data-panel tr .table-actions button {background:var(--bg);border-radius:13px}
+  [data-page=master] .product-link {font-size:18px;font-weight:750;letter-spacing:-.4px}
+  [data-page=master] .data-panel .stock-progress {height:6px;width:100%}
+  [data-page=master] .stock-utilities {padding:4px 2px}
+  .content[data-page=purchase] .page-head {margin-bottom:10px}
+  [data-page=purchase] .expense-overview {padding:12px 0;border-radius:17px}
+  [data-page=purchase] .expense-overview > div {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;font-size:13px}
+  [data-page=purchase] .expense-overview > div strong {font-size:17px;margin:0}
+  [data-page=purchase] .expense-overview > div + div {border-color:#ffffff59}
+  #purchase-add .purchase-entry-card {padding:16px}
+  #purchase-add .purchase-header-grid {gap:12px 10px}
+  #purchase-add .purchase-workspace .purchase-entry-card:first-child {padding-top:8px;gap:8px}
+  #purchase-add .purchase-head-actions {gap:16px}
+  #purchase-add .purchase-head-actions .btn {font-size:14px;font-weight:600}
+  #purchase-add .quick-purchase-grid {grid-template-columns:minmax(0,1fr) minmax(155px,1.3fr)}
+  #purchase-add .quick-purchase-grid .field:nth-child(2),#purchase-add .quick-purchase-grid .field:nth-child(3) {grid-column:auto}
+  #purchase-add .purchase-total {background:var(--primary-soft);color:var(--accent-text)}
+  #purchase-add .purchase-entry-card:has([data-bill-summary]) .muted {font-size:14px}
+  #purchase-add .purchase-entry-card:has([data-bill-summary]) {gap:10px}
+  .content .purchase-history-panel {padding:16px}
+  .purchase-history-panel .data-toolbar {padding:0;margin:0}
+  .purchase-history-panel .purchase-record-list {padding:0}
+}
+@media(max-width:370px) {
+  body .content {padding-inline:12px}
+  .content .page-head h1,.account-title,.content .topbar-title h1 {font-size:22px}
+  .daily .stock-overview .stock-metric {padding-inline:8px}
+  .daily .stock-overview .stock-metric span svg {display:none}
+  .content .range-bar button {padding-inline:0}
+  .accounts article[data-id] .account-tools .btn {font-size:13px}
+  .accounts article[data-id] {padding:12px}
+  .login-page .login-panel {padding:18px}
+}
+@media(max-width:600px) {
+  #purchase-add .purchase-header-grid select {padding-inline:8px 24px;font-size:15px}
+  #purchase-add .purchase-header-grid .local-date input {padding-inline:6px}
+  .daily .quick-links button[data-slot] {font-size:14px}
+  .content .range-bar select {font-size:15px}
+  .accounts article[data-id] .account-tools .btn {border-radius:11px}
+  .content[data-page=users] .accounts {box-shadow:none}
+  .mobile-bar [data-network]:not(.offline) {color:var(--success)}
+}
