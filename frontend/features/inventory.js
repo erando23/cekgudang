@@ -117,7 +117,7 @@ function renderMaster() {
     <div class="page-head motion-fade">
       <div>
         <h1>Stok barang</h1>
-        ${stockTime()}
+
       </div>
       <div class="actions">
         <button class="btn" data-action="open-product-modal">Tambah Barang</button>
@@ -139,10 +139,10 @@ function renderMaster() {
             </select>
             <button type="button" data-action="clear-master-search">Reset</button>
           </form>
-          <small aria-live="polite" class="stock-count">${products.length} barang</small>
         </div>
       </div>
-      ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}
+      <div class="stock-utilities"><small aria-live="polite" class="stock-count">${products.length} barang</small>
+      ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}</div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -161,6 +161,7 @@ function renderMaster() {
             </tbody>
           </table>
         </div>
+        ${stockTime()}
     </section>
     ${masterModalOpen ? renderProductModal() : ""}
     ${productDetailId ? renderProductDetailModal(productDetailId) : ""}

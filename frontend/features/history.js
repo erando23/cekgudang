@@ -84,11 +84,6 @@ function renderTransactionCard(trx) {
         </div>
         <button class="btn secondary small" data-share-trx="${escapeAttribute(trx.id)}">Bagikan via WA</button>
       </div>
-      <div class="transaction-card-meta">
-        <span>${formatDate(trx.createdAt)}</span>
-        <span>${user ? escapeAttribute(user.name) : "-"}</span>
-        <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
-      </div>
       <div class="transaction-card-items">
         ${renderGroups(visibleGroups, groups.length > 1 || Boolean(trx.reason))}
         ${hiddenGroups.length ? `
@@ -97,6 +92,11 @@ function renderTransactionCard(trx) {
             <div class="transaction-card-extra">${renderGroups(hiddenGroups, groups.length > 1)}</div>
           </details>
         ` : ""}
+      </div>
+      <div class="transaction-card-meta">
+        <span>${formatDate(trx.createdAt)}</span>
+        <span>${user ? escapeAttribute(user.name) : "-"}</span>
+        <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
       </div>
       <div class="transaction-reference">ID ${escapeAttribute(trx.id)}</div>
     </article>

@@ -200,15 +200,8 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
   .content .range-bar :is(.local-date,select) {grid-column:span 5}
   .content > .stock-time {margin-top:18px}
   .content .stock-time button {background:none;border:1px solid var(--border-strong);border-radius:12px}
-  .accounts article .account-tools {background:var(--border);gap:1px;padding:1px;overflow:hidden}
-  .accounts article .account-tools .btn {background:var(--card);border-radius:0}
-  .accounts article .account-tools .danger {background:color-mix(in srgb,var(--danger) 4%,var(--card))}
-  .accounts article[data-id] {border-top:1px solid var(--border)}
   .accounts > .account-tools:first-child {grid-template-columns:1fr 1.3fr .8fr}
   [data-page=master] .data-panel tr:has(.product-link) td:nth-child(3) {align-self:start}
-  [data-page=master] .page-head {padding:0;border:none;box-shadow:none;background:none;gap:10px;margin-bottom:10px}
-  [data-page=master] .page-head .actions button {font-weight:600;font-size:13px;padding:6px 2px}
-  [data-page=master] .page-head .actions button:last-child {background:transparent;border:0;box-shadow:none;color:var(--accent-text)}
   #purchase-add .quick-purchase-grid {background:transparent;padding:0;border:none}
   #purchase-add .purchase-entry-card {gap:12px}
   #purchase-add .purchase-card-head {margin:0}
@@ -240,4 +233,52 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
 }
 @media(min-width:601px) {
   .local-date input:not(:focus) {color:var(--text)}
+}
+
+.stock-utilities {display:flex;align-items:center;justify-content:space-between;padding-inline:14px;flex-wrap:wrap}
+.stock-utilities details[open] {width:100%;margin:0}
+.stock-utilities .import-tools {margin:0}
+[data-page=master] .data-panel .stock-time {padding:14px}
+@media(max-width:600px) {
+  .daily .stock-overview .stock-metric[data-zero=true] {--tone:var(--muted);background:var(--card);color:var(--muted)}
+  .login-panel .brand-title {font-weight:650}
+  .login-page .field label,.content :is(#inbound-add,#outbound-add) label {font-size:15px}
+  .content :is(#inbound-add,#outbound-add) :is(input,select) {border-color:color-mix(in srgb,var(--muted) 48%,var(--card))}
+  #outbound-add .form-grid {gap:12px}
+  #outbound-add .form-grid:first-child {padding-bottom:16px;border-bottom:1px solid var(--border)}
+  .content .panel:has([data-action^=submit-]:disabled) .actions {display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}
+  .content .panel:has([data-action^=submit-]:disabled) .actions .ghost {padding-inline:5px;font-size:14px}
+  .content .transaction-card [data-share-trx] {box-shadow:none;border:none;color:var(--accent-text);font-weight:550;padding-inline:4px}
+  .transaction-card .transaction-reference {margin-top:6px}
+  .transaction-card .transaction-card-items {padding:4px 0 12px;border:0;border-bottom:1px solid var(--border)}
+  .transaction-card .transaction-location-items div,.transaction-card .transaction-location-items div strong {font-size:19px}
+  .accounts .account-identity strong {font-size:18px}
+  .accounts .account-identity .muted {font-size:14px}
+  .accounts article .account-tools {background:none;padding:0;gap:0}
+  .accounts article .account-tools .btn {font-weight:500;min-height:44px;border-radius:0}
+  .accounts article .account-tools .btn:nth-child(even) {border-left:1px solid var(--border)}
+  .accounts article .account-tools .btn:nth-child(n+3) {border-top:1px solid var(--border)}
+  .accounts article[data-id] {border-top:1px solid var(--border);gap:8px}
+  .accounts [data-list] > .account-tools {gap:12px}
+  [data-page=master] .page-head,[data-page=master] .data-panel {padding:0;background:none;border:none;box-shadow:none}
+  [data-page=master] .page-head {gap:10px;margin-bottom:6px}
+  [data-page=master] .page-head .actions {grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  [data-page=master] .page-head .actions .btn {grid-column:auto;padding:4px 2px;font-size:13px;line-height:1.25}
+  [data-page=master] .data-toolbar {border-radius:14px;box-shadow:none;background:var(--card)}
+  [data-page=master] .data-panel > .table-wrap tr {background:var(--card)}
+  [data-page=master] .data-panel > .table-wrap {padding:0}
+  .stock-utilities {padding-inline:6px;font-size:14px}
+  #purchase-add .purchase-head-actions {display:flex;justify-content:flex-start;gap:18px}
+  #purchase-add .purchase-head-actions .btn {background:none;border:0;padding:2px;width:auto;font-size:14px;box-shadow:none;font-weight:600}
+  #purchase-add .purchase-workspace .purchase-card-head {gap:0}
+  .purchase-history-panel .data-toolbar {padding:0 0 12px;background:none;box-shadow:none}
+  .purchase-history-panel .empty-state {background:none;border:0;min-height:130px;padding:10px}
+  .local-date:not(:focus-within) span {font-size:15px}
+}
+@media(max-width:600px){
+  [data-page=master] .page-head {gap:14px;margin-bottom:12px}
+  [data-page=master] .page-head .actions {gap:6px;grid-template-columns:1.08fr .94fr 1fr}
+  [data-page=master] .page-head .actions .btn {font-weight:650}
+  .content .purchase-workspace .purchase-entry-card:first-child {gap:4px}
+  .content .purchase-workspace .purchase-entry-card:first-child .section-title {margin-bottom:0}
 }

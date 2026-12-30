@@ -337,11 +337,11 @@ function renderPurchaseInputPage(draft) {
           <div class="purchase-card-head">
             <div>
               <h2 class="section-title">Tambah Item <span class="badge">${purchaseCart.length} item</span></h2>
-              <p class="muted">CSV: nama, qty, satuan, harga.</p>
+
             </div>
             <div class="purchase-head-actions">
-              <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv">Template CSV</a>
-              <label class="btn secondary small file-btn">Upload CSV<input id="purchase-csv-upload" type="file" accept=".csv,text/csv" /></label>
+              <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv" title="Nama, qty, satuan, harga">Template CSV</a>
+              <label class="btn secondary small file-btn">Unggah CSV<input id="purchase-csv-upload" type="file" accept=".csv,text/csv" /></label>
 
             </div>
           </div>

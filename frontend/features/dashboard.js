@@ -31,9 +31,10 @@ function renderDashboard() {
   const low = products.filter(p => totalStock(p.id) <= Number(p.minStock))
     .sort((a,b) => totalStock(a.id) - totalStock(b.id));
   const recent = state.transactions.slice(-5).reverse();
+  const statusIcons = {low: '<path d="M12 4 2 21h20zM12 10v4m0 3h.01"/>',empty: '<circle cx="12" cy="12" r="9"/><path d="M7 12h10"/>',safe: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'};
   const metric = (label, count, filter, icon) => `
-    <button class="stock-metric" ${["all","low","empty","safe"].includes(filter) ? `data-stock-filter="${filter}"` : `data-today="${filter}"`}>
-      <span>${icons[icon]}${label}</span><strong>${count}</strong>
+    <button class="stock-metric" data-zero="${count===0}" ${["all","low","empty","safe"].includes(filter) ? `data-stock-filter="${filter}"` : `data-today="${filter}"`}>
+      <span>${statusIcons[filter] ? `<svg viewBox="0 0 24 24" aria-hidden="true">${statusIcons[filter]}</svg>` : icons[icon]}${label}</span><strong>${count}</strong>
     </button>`;
   return `
     <div class="daily">
