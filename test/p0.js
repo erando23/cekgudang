@@ -50,6 +50,7 @@ async function run(){
   await api(staff,"transactions",inbound);
   await api(staff,"transactions",inbound);
   revision++;
+  await api(staff,"transactions",{...inbound,items:[]},403);
   assert.deepEqual(await stock(),[7,9]);
   await api(staff,"transactions",move("OUTBOUND",[...items,...items,...items]),403);
   assert.deepEqual(await stock(),[7,9]);
@@ -174,8 +175,9 @@ async function run(){
       const page2=await api(staff,"history?page=2");
       assert.equal(new Set([...firstPage.transactions,...page2.transactions].map(t=>t.id)).size,18);
       const beyond=await api(staff,"history?page="+(firstPage.pageCount+1));
-      assert.equal(beyond.transactions.length,0);
+      assert.equal(beyond.page,firstPage.pageCount);
       const lastPage=await api(staff,"history?page="+firstPage.pageCount);
+      assert.deepEqual(beyond.transactions,lastPage.transactions);
       assert.equal(lastPage.transactions.length,size%9||9);
       const writeStart=performance.now();
       const movement=command("transactions",{transaction:{id:crypto.randomUUID(),type:"INBOUND",sourceLocationId:1,destLocationId:null},items:[{productId:1,locationId:1,quantity:2}]},3);
@@ -190,12 +192,15 @@ async function run(){
       body.transaction.sourceLocationId=1;
       await api(staff,"transactions",body);
       revision++;
-    });
+    },async()=>{
+      await api(finance,"purchases",buy(2));
+      revision++;
+    },finance);
   }
   if(process.argv.includes("--ui")) await browserTest(url,admin);
   console.log("P0 passed");
 }
-async function stockTest(local,cookie,otherStaff) {
+async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
   const {chromium}=require("../node_modules/.ui-check/node_modules/playwright-core");
   const browser=await chromium.launch({channel:"chrome"});
   const base=process.argv.includes("--live")?"https://cravora.web.id":local;
@@ -232,6 +237,13 @@ async function stockTest(local,cookie,otherStaff) {
     await refresh.click();
     await page.waitForFunction(()=>!document.querySelector("[data-refresh-stock]").disabled);
     assert.equal(await input.inputValue(),"Telur");
+    await input.focus();
+    await list.locator("button").first().click();
+    await page.locator(".product-dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".product-dialog").waitFor({state:"detached"});
+    assert.equal(await input.inputValue(),"Telur");
+    assert.ok(await input.evaluate(el=>el===document.activeElement));
     offline=true;
     await page.evaluate(()=>syncStock());
     await page.locator("[data-network].offline:visible").waitFor();
@@ -266,7 +278,7 @@ async function stockTest(local,cookie,otherStaff) {
     assert.match(await page.locator(".confirm-box").innerText(),/meninjau/);
     await page.locator(".confirm-box [value=cancel]").click();
     await page.evaluate(()=>setRoute("master"));
-    for(const [width,height] of [[740,360],[360,740],[1280,800]]){
+    for(const [width,height] of [[320,640],[390,844],[740,360],[360,740],[1024,768],[1280,800]]){
       await page.setViewportSize({width,height});
       await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight/2));
       await page.waitForTimeout(350);
@@ -284,6 +296,34 @@ async function stockTest(local,cookie,otherStaff) {
       assert.ok(await page.evaluate(key=>masterVisibleProducts().every(p=>p.locationId===1 &&
         p.name.includes("Telur") && (totalStock(p.id)===0?"empty":totalStock(p.id)<=p.minStock?"low":"safe")===key),status));
     }
+    await page.evaluate(()=>showHistory(1,"item","1","all",""));
+    const old=await page.evaluate(()=>totalStock(1));
+    await otherStaff();
+    await page.evaluate(()=>syncStock());
+    assert.equal(await page.evaluate(()=>totalStock(1)),old+1);
+    await page.evaluate(()=>setRoute("purchase"));
+    for (const [width,height] of [[320,640],[360,740],[390,844],[740,360],[1024,768],[1280,800]]) {
+      await page.setViewportSize({width,height});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+    }
+    await page.evaluate(()=>{purchaseMode="dashboard";render()});
+    const search=page.locator("[name=recordSearch]");
+    await search.fill("Telur");
+    await page.waitForTimeout(350);
+    assert.ok(await search.evaluate(el=>el===document.activeElement && el.selectionStart===5));
+    const count=await page.evaluate(()=>state.purchaseRecords.length);
+    await otherPurchase();
+    await page.evaluate(()=>syncStock());
+    assert.equal(await page.evaluate(()=>state.purchaseRecords.length),count+1);
+    assert.equal(await search.inputValue(),"Telur");
+    cookie=finance;
+    await page.reload();
+    await input.waitFor();
+    await page.evaluate(()=>setRoute("purchase"));
+    const owned=await page.evaluate(()=>state.purchaseRecords.length);
+    await otherPurchase();
+    await page.evaluate(()=>syncStock());
+    assert.ok(await page.evaluate(n=>state.purchaseRecords.length===n+1 && state.purchaseRecords.every(r=>r.userId===2),owned));
     assert.deepEqual(errors,[]);
     console.log("Stock UI passed",base);
   } finally {await browser.close()}
@@ -351,6 +391,14 @@ async function browserTest(url,cookie){
       await page.waitForFunction(()=>historyPage===2 && historyTab==="item");
       await page.evaluate(()=>{route="master";masterSearchQuery="hilang";masterLowOnly=true;masterModalOpen=true;render()});
       const form=page.locator("#product-form");
+      await form.locator("[name=name]").fill("Belum disimpan");
+      page.once("dialog",d=>d.dismiss());
+      await page.keyboard.press("Escape");
+      assert.equal(await form.locator("[name=name]").inputValue(),"Belum disimpan");
+      page.once("dialog",d=>d.accept());
+      await page.goBack();
+      await form.waitFor({state:"detached"});
+      await page.locator('[data-action="open-product-modal"]').click();
       const label='Tes <b data-probe>teks</b> & "'+width;
       await form.locator("[name=name]").fill(label);
       await form.locator("[name=unit]").fill("kg");
@@ -388,14 +436,21 @@ async function browserTest(url,cookie){
         await add.locator("[name=quantity]").fill("2");
         await add.locator("[type=submit]").click();
         const submit=page.locator('[data-action="submit-'+type+'"]');
+        if(type==="inbound") await page.evaluate(()=>{draftFields["purchase-add"]={note:"draf lain"};persistDrafts()});
         await page.route("**/api/transactions",async route=>{await route.fetch();await route.abort()},{times:2});
         await submit.click();
         await page.locator('.confirm-box [value=ok]').click();
         await page.waitForFunction(()=>!saving);
         assert.equal(await page.evaluate(t=>t==="inbound"?inboundCart.length:outboundCart.length,type),1);
-        await submit.click();
-        await page.locator('.confirm-box [value=ok]').click();
-        await page.waitForFunction(()=>route==="history");
+        if(type==="inbound"){
+          await page.reload();
+          await page.waitForFunction(()=>!isHydrating && !saving && !pendingWrite && !inboundCart.length);
+          assert.equal(await page.evaluate(()=>draftFields["purchase-add"].note),"draf lain");
+        }else{
+          await submit.click();
+          await page.locator('.confirm-box [value=ok]').click();
+          await page.waitForFunction(()=>route==="history");
+        }
       }
       assert.equal(await page.evaluate(()=>state.inboundCount+state.outboundCount),before+2);
       assert.equal(await page.evaluate(n=>totalStock(state.products.find(p=>p.name===n).id),label),0);

@@ -119,6 +119,14 @@ async function history(db,params,dashboard=false) {
       (product?"i.id=s.lineId":"i.transaction_id=t.id")+" ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
     ...(dashboard && bounded ? [{sql:"SELECT type,count(*) n FROM transactions WHERE created_at>=? AND created_at<? GROUP BY type",args:[start,end]}] : [])
   ],"read");
+  if (!dashboard && page>1 && !rows.rows.length) {
+    const last=Math.max(1,Math.ceil(count.rows[0].n/size));
+    if (last<page) {
+      const corrected=new URLSearchParams(params);
+      corrected.set("page",last);
+      return history(db,corrected);
+    }
+  }
   const counts=Object.fromEntries(count.rows.map(r=>[r.type,r.n]));
   const transactions=new Map(),transactionItems=[];
   for(const {itemId,productId,locationId,quantity,...tx} of rows.rows){

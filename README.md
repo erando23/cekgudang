@@ -189,3 +189,17 @@ Jika kolom lokasi kosong, barang otomatis masuk ke lokasi penyimpanan pertama.
 ## Catatan Implementasi
 
 Versi backend saat ini memakai Node.js + `@libsql/client`. Lokal memakai SQLite/libSQL file `data/cekgudang.db`; production dapat memakai Turso dengan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN`.
+
+## Sinkronisasi dan pemulihan transaksi
+
+Saat tab aktif, aplikasi memeriksa `GET /api/revision` setiap 20 detik. Riwayat dan stok harus memiliki revisi yang sama. Riwayat berisi maksimal sembilan entri per halaman. Permintaan melewati batas akan menampilkan halaman terakhir.
+
+Draf disimpan di sessionStorage per tab, akun dan sesi. Setiap modul memiliki keranjang dan kolom sendiri. Saat status simpan belum pasti, pertahankan tab dan gunakan tombol pemeriksaan atau muat ulang. Aplikasi mengirim ulang isi dan ID asli. Server memeriksa receipt sebelum memeriksa revisi. Selesaikan penyimpanan sebelum keluar atau menutup tab.
+
+## Struktur dan rilis
+
+- `frontend/core` mengelola sesi, data, API, navigasi, sinkronisasi dan draf. Fitur dan komponen berada di `frontend/features` dan `frontend/components`.
+- `assets.js` merangkai skrip klasik dan CSS saat server mulai. Urutan pemuatan penting karena fungsi masih berbagi state. Mulai ulang server setelah mengubah sumber. URL publik tetap sama.
+- `backend` berisi koneksi database, autentikasi, migrasi, transaksi, belanja dan impor. Kueri baca ada di `inventory.js`.
+- Gunakan Chrome dan instal Playwright Core dengan `npm install --prefix node_modules/.ui-check playwright-core`. Jalankan `npm run verify` untuk tes API dan UI dengan SQLite sementara. Setelah commit, `npm run deploy` menjalankan verifikasi sebelum push main ke GitHub. Push langsung melewati pemeriksaan lokal ini.
+- Setelah Vercel Ready, jalankan `node test/p0.js --live`. Browser hanya membaca aset publik dari cravora.web.id. Seluruh permintaan API browser diarahkan ke server lokal untuk pengujian dan metode selain GET diblokir pada halaman live.

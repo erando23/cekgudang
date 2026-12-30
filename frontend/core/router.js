@@ -1,0 +1,99 @@
+let viewRequest=0;
+async function readView(path,apply,retry=true) {
+  const request=++viewRequest;
+  const generation=stateGeneration;
+  const message=toast("Memuat…",0);
+  try {
+    const data=await getData(path);
+    if (generation!==stateGeneration || request!==viewRequest || saving) return;
+    const snapshot=data.revision===state.revision ? {...state,syncedAt:new Date().toISOString()} :
+      await snapshotFor("dashboard",session.userId);
+    if (snapshot.revision!==data.revision) {
+      if (generation===stateGeneration && request===viewRequest && !saving && retry) return readView(path,apply,false);
+      throw Error("Data berubah");
+    }
+    if (generation!==stateGeneration || request!==viewRequest || saving) return;
+    if (data.viewer.userId!==session.userId) return expireSession();
+    if (snapshot.revision!==state.revision) markReviews();
+    state=migrateState(snapshot);
+    apply(data);
+    renderKeepingInput();
+  } catch(error) {
+    if (generation!==stateGeneration || request!==viewRequest) return;
+    if (error.status===401) expireSession();
+    else toast("Data belum dapat dimuat. Coba lagi.");
+  } finally { message.remove(); }
+}
+
+function renderKeepingInput() {
+  const y=window.scrollY, active=document.activeElement;
+  const inputs=[...document.querySelectorAll("input,textarea,select")];
+  const saved=inputs.map(el=>[el.id,el.name,el.value,el===active,el.selectionStart,el.selectionEnd,el.closest("form")?.id]);
+  const previous=document.querySelector("main")?.dataset.page;
+  render();
+  if (previous!==route) return;
+  const next=[...document.querySelectorAll("input,textarea,select")];
+  for (const [id,name,value,focused,start,end,form] of saved) {
+    const el=next.find(n=>id?n.id===id:name && n.name===name && n.closest("form")?.id===form);
+    if (!el || el.type==="file") continue;
+    if (el.matches("#stock-lookup input,.global-search input,#history-search") || focused) el.value=value;
+    if (focused && !productDetailId) {
+      el.focus({preventScroll:true});
+      if (start!==null) el.setSelectionRange(start,end);
+    }
+  }
+  window.scrollTo(0,y);
+}
+
+function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=historyRange,kind=historyKind) {
+  const params = calendarParams(range);
+  params.set("page",page);
+  if (tab==="item" && id) params.set("productId",id);
+  if (kind) params.set("kind",kind);
+  return readView("history?"+params,data=>{
+    historyRange=range;
+    historyKind=kind;
+    route="history";
+    productDetailId=null;
+    historyTab=tab;
+    itemHistoryProductId=id;
+    historyPage=data.page;
+    state.pageCount=data.pageCount;
+    state.transactions=data.transactions;
+    state.transactionItems=data.transactionItems;
+  });
+}
+
+function setRoute(nextRoute) {
+  viewRequest++;
+  if (nextRoute==="history") return showHistory();
+  if (nextRoute==="purchase" && canAccessRoute("purchase")) {
+    return readView("purchases",data=>{
+      route="purchase";
+      productDetailId=null;
+      state.purchaseRecords=data.purchaseRecords;
+      state.purchaseItems=data.purchaseItems;
+    });
+  }
+  if (nextRoute==="dashboard" && state.dashboard) {
+    state.transactions=state.dashboard.transactions;
+    state.transactionItems=state.dashboard.transactionItems;
+  }
+  const normalizedRoute = nextRoute === "warehouse" ? "dashboard" : nextRoute;
+  route = canAccessRoute(normalizedRoute) ? normalizedRoute : "dashboard";
+  productDetailId = null;
+  render();
+}
+
+function navItems() {
+  return [
+    { key: "dashboard", label: "Beranda" },
+    { key: "inbound", label: "Masuk" },
+    { key: "outbound", label: "Keluar" },
+    { key: "purchase", label: "Belanja" },
+    { key: "history", label: "Riwayat" },
+    { key: "master", label: "Stok" },
+    { key: "users", label: "Pengguna" },
+  ].filter((item) => canAccessRoute(item.key));
+}
+

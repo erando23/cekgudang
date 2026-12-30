@@ -93,7 +93,12 @@ function bindUsers(root) {
         ["password","deactivate","revoke"].includes(action) ? "<small>Semua sesi akun ini akan berakhir.</small>" : ""}
       <div role="alert"></div><div class="account-tools"><button type="button" class="btn secondary" data-cancel>Batal</button>
       <button type="submit" class="btn">${editing ? "Simpan" : actions[action]}</button></div>`;
-    form.querySelector("[data-cancel]").onclick = () => modal.close();
+    const initial=JSON.stringify([...new FormData(form)]);
+    const cancel=()=>{
+      if (!busy && (JSON.stringify([...new FormData(form)])===initial || window.confirm("Buang perubahan yang belum disimpan?"))) modal.close();
+    };
+    modal.oncancel=e=>{e.preventDefault();cancel()};
+    form.querySelector("[data-cancel]").onclick = cancel;
     form.onsubmit = async event => {
       event.preventDefault();
       if (busy) return;
@@ -121,6 +126,7 @@ function bindUsers(root) {
       finally { busy = false; submit.disabled = false; }
     };
     modal.showModal();
+    trackDialog(modal,cancel);
   }
 
   modal.onclose = () => form.replaceChildren();

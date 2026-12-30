@@ -27,8 +27,9 @@ const { assertStateRevision, createSessionToken, hashPassword, readSessionToken,
 })();
 
 async function remoteSaveCheck(operation) {
-  const appSource = fs.readFileSync(require.resolve("../app.js"), "utf8");
-  const saveStateSource = appSource.match(/async function saveState\(operation, data\) \{[\s\S]*?(?=\nasync function hydrateStateFromBackend)/)?.[0];
+  const saveStateSource = fs.readFileSync(require.resolve("../frontend/core/api.js"),"utf8")
+    .split("async function saveState(")[1];
+  const saveFunction="async function saveState("+saveStateSource;
   assert.ok(saveStateSource, "saveState function must exist");
   let requestBody;
   const context = {
@@ -43,7 +44,7 @@ async function remoteSaveCheck(operation) {
       return { status: 200, ok: true, json: async () => ({revision:2}) };
     },
   };
-  vm.runInNewContext(`${saveStateSource}; this.saveState = saveState;`, context);
+  vm.runInNewContext(`${saveFunction}; this.saveState = saveState;`, context);
   assert.equal(await context.saveState("transactions",{transaction:{type:operation.toUpperCase()},items:[]}), true);
   assert.equal(requestBody.transaction.type,operation.toUpperCase());
   assert.equal(context.state.revision,2);
@@ -57,7 +58,7 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
   });
 
 (() => {
-  const appSource = fs.readFileSync(require.resolve("../app.js"), "utf8");
+  const appSource = require("../assets")["app.js"];
   const start = appSource.indexOf("function groupTransactionItemsByLocation");
   assert.notEqual(start, -1, "groupTransactionItemsByLocation must exist");
   const end = appSource.indexOf("\nfunction ", start + 1);
@@ -79,7 +80,7 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
   assert.match(appSource, /renderGroups\(hiddenGroups, groups\.length > 1\)/);
   assert.match(appSource, /rows\.slice\(0, 5\)/);
   assert.match(appSource, /rows\.slice\(5\)/);
-  const stylesSource = fs.readFileSync(require.resolve("../styles.css"), "utf8");
+  const stylesSource = require("../assets")["styles.css"];
   assert.match(stylesSource, /transaction-card-items > div/);
 
   assert.equal(typeof server.validateStateOperation, "function");

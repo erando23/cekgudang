@@ -1,0 +1,114 @@
+function syncLabel() {
+  const time=state.syncedAt?new Date(state.syncedAt).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
+  return (route==="purchase"?"Belanja":route==="history"?"Riwayat":"Stok")+" disinkronkan "+time;
+}
+function stockTime() {
+  const latest=state.dashboard?.transactions?.at(-1);
+  return `<div class="stock-time">
+    <span>${syncLabel()}</span>
+    ${latest ? `<span>Transaksi terakhir ${formatDate(latest.createdAt)}</span>` : ""}
+    <button type="button" data-refresh-stock>Perbarui</button>
+  </div>`;
+}
+
+let connected=navigator.onLine;
+function updateNetwork(ok) {
+  connected=ok && navigator.onLine;
+  document.querySelectorAll("[data-network]").forEach(el=>{
+    el.textContent=connected?"Online":"Offline";
+    el.classList.toggle("offline",!connected);
+  });
+}
+async function networkFetch(...args) {
+  try {
+    const response=await fetch(...args);
+    updateNetwork(response.status<500);
+    return response;
+  } catch(error) {
+    updateNetwork(false);
+    throw error;
+  }
+}
+function applyStock(snapshot) {
+  if (snapshot.revision<state.revision) return;
+  if (snapshot.revision!==state.revision) markReviews();
+  state=migrateState({...state,...snapshot,purchaseRecords:state.purchaseRecords,purchaseItems:state.purchaseItems});
+  if (route==="purchase") {
+    state=migrateState(snapshot);
+    renderKeepingInput();
+    return;
+  }
+  const top=window.scrollY;
+  if (route==="dashboard") {
+    const input=document.querySelector("#stock-lookup input");
+    const global=document.querySelector(".global-search input");
+    const focused=document.activeElement;
+    const open=!document.querySelector(".suggestions").hidden;
+    const start=focused.selectionStart,end=focused.selectionEnd;
+    render();
+    for (const [old,selector] of [[input,"#stock-lookup input"],[global,".global-search input"]]) {
+      if (!old) continue;
+      const next=document.querySelector(selector);
+      next.value=old.value;
+      if (old===focused) {
+        next.focus({preventScroll:true});
+        next.setSelectionRange(start,end);
+      }
+    }
+    if (!open) document.querySelector(".suggestions").hidden=true;
+  } else {
+    const time=document.querySelector(".stock-time");
+    if (time) {
+      const box=document.createElement("div");
+      box.innerHTML=stockTime();
+      time.replaceChildren(...box.querySelectorAll("span"),time.querySelector("button"));
+    }
+    const panel=document.querySelector("[data-page=master] .data-panel");
+    if (panel) {
+      const rows=masterVisibleProducts();
+      panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
+        '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';
+      panel.querySelector(".stock-count").textContent=rows.length+" barang";
+    }
+    const form=document.querySelector("#inbound-add,#outbound-add");
+    if (form) {
+      const location=form.sourceId?.value || "";
+      form.querySelector("datalist").innerHTML=productOptionHtml(location);
+      form.productSearch.disabled=!productOptionsForLocation(location).length;
+      form.productSearch.dispatchEvent(new Event("input"));
+      validateOutbound();
+    }
+    persistDrafts();
+  }
+  window.scrollTo(0,top);
+}
+let syncing=false;
+function canSync() {
+  return !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
+    ["dashboard","master","inbound","outbound","purchase","history"].includes(route) &&
+    !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
+}
+async function syncStock() {
+  if (syncing || !canSync()) return;
+  syncing=true;
+  const generation=stateGeneration,request=viewRequest;
+  try {
+    const check=await getData("revision");
+    if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
+    if (check.viewer.userId!==session.userId) return expireSession();
+    if (check.revision!==state.revision && route==="history") return await showHistory(historyPage);
+    const snapshot=check.revision===state.revision?{...check,syncedAt:new Date().toISOString()}:await snapshotFor(route,session.userId);
+    if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
+    updateNetwork(true);
+    if (snapshot.revision!==state.revision) applyStock(snapshot);
+    else {
+      state.syncedAt=snapshot.syncedAt;
+      const time=document.querySelector(".stock-time span");
+      if (time) time.textContent=syncLabel();
+    }
+  } catch(error) {
+    if (generation!==stateGeneration) return;
+    if (error.status===401) expireSession();
+    else updateNetwork(false);
+  } finally { syncing=false; }
+}
