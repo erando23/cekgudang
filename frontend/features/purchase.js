@@ -276,7 +276,7 @@ function renderPurchase() {
     <div class="page-head motion-fade">
       <div>
         <h1>Belanja Harian</h1>
-        <p>Belanja tidak mengubah stok. Harga barang menjadi acuan pembelian berikutnya.</p>
+        <p>Stok tetap. Harga menjadi acuan beli berikutnya.</p>
       </div>
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
@@ -307,7 +307,7 @@ function renderPurchaseInputPage(draft) {
         <div class="purchase-card-head">
           <div>
             <h2 class="section-title">Rincian nota</h2>
-            <p class="muted">Berlaku untuk semua item di nota ini.</p>
+
           </div>
         </div>
           <div class="purchase-header-grid">
@@ -336,11 +336,11 @@ function renderPurchaseInputPage(draft) {
         <div class="panel purchase-entry-card">
           <div class="purchase-card-head">
             <div>
-              <h2 class="section-title">Tambah Item <span class="badge">${purchaseCart.length} item</span></h2>
+              <h2 class="section-title">Item nota <span class="badge">${purchaseCart.length} item</span></h2>
 
             </div>
             <div class="purchase-head-actions">
-              <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv" title="Nama, qty, satuan, harga">Template CSV</a>
+              <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv" title="Nama, qty, satuan, harga">Templat CSV</a>
               <label class="btn secondary small file-btn">Unggah CSV<input id="purchase-csv-upload" type="file" accept=".csv,text/csv" /></label>
 
             </div>
@@ -357,7 +357,7 @@ function renderPurchaseInputPage(draft) {
               <input name="unit" placeholder="pcs" required />
             </div>
             <div class="field">
-              <label>Qty</label>
+              <label>Jumlah</label>
               <input name="quantity" type="number" step="1" value="1" required />
             </div>
             <div class="field">

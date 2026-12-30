@@ -39,6 +39,7 @@ function renderDashboard() {
   return `
     <div class="daily">
 
+      ${stockTime()}
       <form id="stock-lookup" role="search">
         ${icons.search}
         <input data-slot="input" type="search" aria-label="Cari stok" name="query"
@@ -72,7 +73,6 @@ function renderDashboard() {
           recent.map(renderRecentRow).join("") ||
           emptyState("Belum ada transaksi","Transaksi masuk dan keluar akan muncul di sini."))}
       </div>
-      ${stockTime()}
     </div>
     ${productDetailId ? renderProductDetailModal(productDetailId) : ""}
   `;

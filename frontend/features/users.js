@@ -4,13 +4,13 @@ function bindUsers(root) {
     create: "Tambah pengguna", edit: "Edit akun", password: "Reset password",
     activate: "Aktifkan", deactivate: "Nonaktifkan", revoke: "Logout semua sesi", login: "Login berhasil",
   };
-  const tabs = { accounts: "Pengguna", login: "Riwayat login", audit: "Audit" };
+  const tabs = { accounts: "Akun", login: "Riwayat login", audit: "Audit" };
   let users = [];
   let busy = false;
   let tab = "accounts";
   let cursor;
   const previous = [];
-  root.innerHTML = `<div class="account-tools">${Object.entries(tabs).map(([key,label]) =>
+  root.innerHTML = `<h1 class="account-title">Pengguna</h1><div class="account-tools">${Object.entries(tabs).map(([key,label]) =>
     `<button class="btn small" data-tab="${key}">${label}</button>`).join("")}</div>
     <p role="alert"></p><div data-list></div>
     <dialog aria-labelledby="account-title"><form></form></dialog>`;
@@ -42,7 +42,7 @@ function bindUsers(root) {
           <div class="muted">@${esc(u.username)} · ${roleLabel(u.role)}</div></div>
         <b class="${u.active ? "enabled" : "disabled"}">${u.active ? "Aktif" : "Nonaktif"}</b>
         <div class="account-tools">${["edit","password",...(u.active ? ["revoke","deactivate"] : ["activate"])].map(action =>
-          `<button class="btn small ${action === "deactivate" ? "danger" : "secondary"}" data-action="${action}">${actions[action]}</button>`).join("")}</div>
+          `<button class="btn small ${action === "deactivate" ? "danger" : "secondary"}" data-action="${action}" aria-label="${actions[action]}" title="${actions[action]}">${({edit:"Edit",password:"Reset sandi",revoke:"Akhiri sesi"})[action] || actions[action]}</button>`).join("")}</div>
       </article>`).join("")}`;
   }
 
