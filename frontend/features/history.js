@@ -12,7 +12,7 @@ function renderHistory() {
     </div>
     <div class="range-bar">
       ${Object.entries(rangeLabels).map(([value,label])=>`<button data-range="${value}" aria-pressed="${value===historyRange}">${label}</button>`).join("")}
-      <input aria-label="Tanggal transaksi" type="date" id="history-date" value="${historyRange in rangeLabels ? "" : historyRange}">
+      <div class="local-date"><input aria-label="Tanggal transaksi" type="date" id="history-date" value="${historyRange in rangeLabels ? "" : historyRange}"><span aria-hidden="true">${historyRange in rangeLabels ? "Pilih tanggal" : formatShortDate(historyRange)}</span></div>
       <select aria-label="Jenis transaksi" id="history-kind">
         <option value="">Semua jenis</option>
         <option value="INBOUND" ${historyKind==="INBOUND"?"selected":""}>Masuk</option>

@@ -122,7 +122,7 @@ function renderMaster() {
       <div class="actions">
         <button class="btn" data-action="open-product-modal">Tambah Barang</button>
         <button class="btn secondary" data-action="toggle-low">${masterLowOnly ? "Tampilkan Semua" : "Stok menipis"}</button>
-        <button class="btn secondary" data-action="share-stock">Bagikan stok via WA</button>
+        <button class="btn secondary" data-action="share-stock">Bagikan via WA</button>
       </div>
     </div>
     <section class="panel data-panel">

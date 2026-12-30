@@ -313,7 +313,7 @@ function renderPurchaseInputPage(draft) {
           <div class="purchase-header-grid">
             <div class="field">
               <label>Tanggal</label>
-              <input name="date" type="date" value="${escapeAttribute(draft.date)}" required />
+              <div class="local-date"><input name="date" type="date" value="${escapeAttribute(draft.date)}" required /><span aria-hidden="true"></span></div>
             </div>
             <div class="field">
               <label>Outlet</label>
@@ -698,7 +698,9 @@ function bindPurchase() {
   const syncHeader=()=>{
     const header=forms.purchaseCartHeaderFromForm(formElement);
     const summary=document.querySelector("[data-bill-summary]");
-    if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,header.date && new Date(header.date+"T12:00:00").toLocaleDateString(undefined,{day:"2-digit",month:"2-digit",year:"numeric"}),header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
+    const displayDate=header.date ? formatShortDate(header.date) : "";
+    formElement.querySelector(".local-date span").textContent=displayDate || "Pilih tanggal";
+    if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,displayDate,header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
   };
   formElement.addEventListener("input",syncHeader);
   syncHeader();

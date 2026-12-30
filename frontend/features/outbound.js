@@ -10,7 +10,7 @@ function renderOutbound() {
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">Rincian barang</h2>
+        <h2 class="section-title">${icons.outbound} Rincian barang</h2>
         <form id="outbound-add" class="grid">
           <div class="form-grid">
             <div class="field">

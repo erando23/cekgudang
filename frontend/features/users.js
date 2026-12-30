@@ -4,7 +4,7 @@ function bindUsers(root) {
     create: "Tambah pengguna", edit: "Edit akun", password: "Reset password",
     activate: "Aktifkan", deactivate: "Nonaktifkan", revoke: "Logout semua sesi", login: "Login berhasil",
   };
-  const tabs = { accounts: "Pengguna", login: "Riwayat login", audit: "Audit perubahan" };
+  const tabs = { accounts: "Pengguna", login: "Riwayat login", audit: "Audit" };
   let users = [];
   let busy = false;
   let tab = "accounts";

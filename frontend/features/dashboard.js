@@ -62,7 +62,6 @@ function renderDashboard() {
         ${dashboardButton("purchase","Belanja")}
         <button data-slot="button" data-variant="outline" data-stock-filter="all">${icons.warehouse}Cek stok</button>
       </div>
-      ${stockTime()}
       <div class="daily-lists">
         ${dashboardCard("Perlu diisi ulang",
           '<button data-slot="button" data-variant="link" data-stock-filter="alert">Lihat semua</button>',
@@ -72,6 +71,7 @@ function renderDashboard() {
           recent.map(renderRecentRow).join("") ||
           emptyState("Belum ada transaksi","Transaksi masuk dan keluar akan muncul di sini."))}
       </div>
+      ${stockTime()}
     </div>
     ${productDetailId ? renderProductDetailModal(productDetailId) : ""}
   `;

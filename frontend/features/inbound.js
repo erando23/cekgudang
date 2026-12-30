@@ -8,7 +8,7 @@ function renderInbound() {
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">Rincian barang</h2>
+        <h2 class="section-title">${icons.inbound} Rincian barang</h2>
         <form id="inbound-add" class="grid">
           <div class="form-grid">
             <div class="field">
