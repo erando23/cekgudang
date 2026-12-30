@@ -14,12 +14,15 @@ function billStatus(status){
   state.billStatus=status;
   const box=document.querySelector("[data-bill-status]");
   if(!box) return;
-  box.closest("main").classList.toggle("stale-bills",Boolean(status));
-  box.hidden=!status;
+  const main=box.closest("main");
+  const searching=status==="searching";
+  main.classList.toggle("searching-bills",searching);
+  main.classList.toggle("stale-bills",Boolean(status) && !searching);
+  box.hidden=!status || searching;
   box.replaceChildren();
   if(!status) return;
   const params=new URLSearchParams(purchasePath().split("?")[1]);
-  box.textContent=(status==="loading"?"Memuat":"Data lama disembunyikan. Gagal memuat")+
+  box.textContent=(status!=="failed"?"Memuat":"Data lama disembunyikan. Gagal memuat")+
     " Belanja "+params.get("date")+" / "+params.get("month")+" ";
   if(status==="failed"){
     const retry=document.createElement("button");
@@ -41,9 +44,13 @@ function applyBills(data){
 }
 function loadBills(page=1,listOnly=false){
   clearTimeout(purchaseSearchDebounce);
-  listOnly=listOnly && !state.billStatus && state.loadedBills===purchasePath();
+  // Search and pagination leave the dashboard aggregates unchanged.
+  const loaded=new URLSearchParams(state.loadedBills?.split("?")[1]);
+  const next=new URLSearchParams(purchasePath().split("?")[1]);
+  listOnly=listOnly && (!state.billStatus || state.billStatus==="searching") && purchaseMode==="dashboard" && Boolean(state.analytics) &&
+    ["mode","date","month","dashboard","outlet","period"].every(key=>loaded.get(key)===next.get(key));
   purchasePage=page;
-  billStatus("loading");
+  billStatus(listOnly?"searching":"loading");
   return readView(purchasePath(listOnly),applyBills,true,listOnly);
 }
 function billList(){
@@ -671,7 +678,7 @@ function bindPurchase() {
       purchaseRecordPeriod = recordFilterForm.recordPeriod.value || "day";
       purchaseRecordSearch = recordFilterForm.recordSearch.value || "";
       viewRequest++;
-      billStatus("loading");
+      billStatus(state.billStatus && state.billStatus!=="searching"?"loading":"searching");
       clearTimeout(purchaseSearchDebounce);
       purchaseSearchDebounce=setTimeout(()=>{if(recordFilterForm.isConnected) loadBills(1,true)},250);
     });

@@ -6,6 +6,19 @@
 .purchase-card, .purchase-record-list, .purchase-card > *, .merge-choice, [data-bill-summary] {min-width:0;overflow-wrap:anywhere}
 .confirm-box p {white-space:pre-line;overflow-wrap:anywhere}
 .confirm-box {max-height:88dvh;overflow:auto}
+@media(max-width:600px) and (orientation:portrait) {
+  [data-page=master] .data-toolbar { padding:6px 8px; }
+  [data-page=master] .master-search-block { gap:2px; }
+  [data-page=master] .master-search { gap:4px; }
+  .master-search select { padding-inline:4px; }
+  .stock-count { line-height:16px; }
+}
+@media(min-width:1101px) {
+  [data-page=master] .data-toolbar { height:82px; padding-block:7px; }
+  [data-page=master] th { top:82px; }
+}
+.master-search :is(input,select,button):focus-visible,
+.purchase-record-filter :is(input,select):focus-visible { outline:2px solid var(--accent-text); outline-offset:1px; }
 .dialog-notice.toast {position:sticky;top:0;inset-inline:auto;bottom:auto;margin:0 0 10px;max-width:100%;box-shadow:none;overflow-wrap:anywhere}
 .merge-choice,.opname,.editor #conversion:not([hidden]) {padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-secondary)}
 .editor :is(.merge-choice,.opname,#conversion) :is(input,select) {width:100%;min-height:44px;display:block;margin-block:6px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);padding:8px}
@@ -31,6 +44,8 @@
 }
 #recover {position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:100}
 
+.searching-bills :is(.purchase-record-list,[data-bill-count]) {visibility:hidden}
+.searching-bills .purchase-history-panel .data-toolbar::after {content:"Memuat…";font-size:12px;color:var(--muted)}
 .editor form[hidden], [data-bill-status][hidden], #history-results[hidden],
 .stale-bills :is(.purchase-dashboard,.expense-overview,.purchase-chart-grid,.purchase-summary-grid,.purchase-record-list,.purchase-history-panel .muted,[data-bill-count]) {display:none}
 .editor :is(#conversion,#opname):not([hidden]), #history-options {display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}

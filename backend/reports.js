@@ -40,6 +40,19 @@ async function report(db,user,params) {
       (SELECT sum(subtotal) FROM purchase_items WHERE purchase_id=b.id) total,
       (SELECT count(*) FROM purchase_items WHERE purchase_id=b.id) itemCount
       FROM bills b ORDER BY b.created_at DESC,b.id DESC`,args:[...args,(page-1)*9]}];
+  // Materialize text matches once for both the count and the page.
+  const search=summary && q;
+  if(search) {
+    queries.splice(1,2,{
+      sql:`WITH matches AS MATERIALIZED (SELECT r.id,r.created_at FROM purchase_records r WHERE ${where}),
+        page AS (SELECT id FROM matches ORDER BY created_at DESC,id DESC LIMIT 9 OFFSET ?)
+        SELECT c.n,b.id,b.outlet_location_id outletLocationId,b.user_id userId,b.date,b.note,b.type,b.created_at createdAt,
+          (SELECT sum(subtotal) FROM purchase_items WHERE purchase_id=b.id) total,
+          (SELECT count(*) FROM purchase_items WHERE purchase_id=b.id) itemCount
+        FROM (SELECT count(*) n FROM matches) c LEFT JOIN page ON 1 LEFT JOIN purchase_records b ON b.id=page.id
+        ORDER BY b.created_at DESC,b.id DESC`,args:[...args,(page-1)*9]
+    });
+  }
   if (!params.has("listOnly")) {
     queries.push(totals(day),totals(monthly));
     if(summary) queries.push(
@@ -47,7 +60,9 @@ async function report(db,user,params) {
       {sql:`SELECT coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama') name,sum(i.subtotal) total ${join} LEFT JOIN bill_names b ON b.line_id=i.id LEFT JOIN products p ON p.id=i.product_id
         WHERE ${owner} AND ${selected} GROUP BY coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama') ORDER BY total DESC,name LIMIT 5`,args:selectedArgs});
   }
-  const [v,count,records,d,m,trend,top]=await db.batch(queries,"read");
+  const results=await db.batch(queries,"read");
+  if(search) results.splice(2,0,{rows:results[1].rows.filter(row=>row.id!=null).map(({n,...bill})=>bill)});
+  const [v,count,records,d,m,trend,top]=results;
   const total=count.rows[0].n,pages=Math.max(1,Math.ceil(total/9));
   if(page>pages){params.set("page",pages);return report(db,user,params)}
   return {revision:v.rows[0].value,purchaseRecords:records.rows,purchaseItems:[],

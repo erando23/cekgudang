@@ -108,13 +108,16 @@ async function purchases(db,user) {
 
 // Reuse exact totals only when the read transaction sees the same revision.
 const historyTotals=new WeakMap();
-function countQuery(db,from,args){
+function countQuery(db,from,args,rolling=false){
   const sql="SELECT count(*) n"+from;
-  const key=JSON.stringify([sql,args]);
+  const key=JSON.stringify([sql,rolling?[args[0],null,...args.slice(2)]:args]);
   const cached=historyTotals.get(db)?.get(key);
-  return {key,query:cached ? {
-    sql:"SELECT CASE WHEN ("+revisionSQL+")=? THEN ? ELSE ("+sql+") END n",
-    args:[cached.revision,cached.n,...args]
+  const cutoff=rolling?args[1]:null;
+  // A rolling window can lose rows even when the revision stays unchanged.
+  const guard=rolling?" AND NOT EXISTS(SELECT 1 FROM transactions WHERE created_at>=? AND created_at<?)":"";
+  return {key,cutoff,query:cached && (!rolling || cached.cutoff<=cutoff) ? {
+    sql:"SELECT CASE WHEN ("+revisionSQL+")=?"+guard+" THEN ? ELSE ("+sql+") END n",
+    args:[cached.revision,...(rolling?[cached.cutoff,cutoff]:[]),cached.n,...args]
   } : {sql,args}};
 }
 
@@ -150,29 +153,40 @@ async function history(db,params,dashboard=false) {
     from+=(product||bounded?" AND":" WHERE")+" t.type=?";
     args.push(kind);
   }
-  // Use the timestamp index for early pages of busy products. Avoid sorting the entire join.
-  const ordered=product && page<=10 ? from.replace(" JOIN transaction_items"," CROSS JOIN transaction_items"):from;
   const countFrom=product && !bounded && !kind && params.get("period")!=="month" ?
     " FROM transaction_items WHERE product_id=?":from;
-  const selection = "SELECT t.id"+(product?",line.id lineId":"")+ordered+
+  const selectPage=source=>"SELECT t.id"+(product?",line.id lineId":"")+source+
     " ORDER BY t.created_at DESC,t.id DESC"+(product?",line.id DESC":"")+" LIMIT ? OFFSET ?";
-  const total=countQuery(db,countFrom,args);
+  let selection=selectPage(from),pageArgs=[...args,size,(page-1)*size];
+  if(product && page<=10) {
+    // Probe a bounded prefix of the product index. Only one branch runs.
+    const busy=from.replace(" JOIN transaction_items"," CROSS JOIN transaction_items");
+    selection="WITH busy AS MATERIALIZED (SELECT 1 FROM transaction_items WHERE product_id=? LIMIT 1 OFFSET 127) "+
+      "SELECT * FROM ("+selectPage(busy+" AND EXISTS(SELECT 1 FROM busy)")+") UNION ALL "+
+      "SELECT * FROM ("+selectPage(from+" AND NOT EXISTS(SELECT 1 FROM busy)")+")";
+    pageArgs=[product,...pageArgs,...pageArgs];
+  }
+  const totalsToRead=dashboard
+    ? ["INBOUND","OUTBOUND"].map(type=>countQuery(db," FROM transactions WHERE type=?",[type]))
+    : [countQuery(db,countFrom,args,Boolean(product && params.get("period")==="month"))];
+  const [first,second]=totalsToRead;
   const [rev,count,rows,daily]=await db.batch([revisionSQL,
     dashboard
-      ? "SELECT 'INBOUND' type,count(*) n FROM transactions WHERE type='INBOUND' UNION ALL SELECT 'OUTBOUND',count(*) FROM transactions WHERE type='OUTBOUND'"
-      : total.query,
+      ? {sql:"SELECT 'INBOUND' type,n FROM ("+first.query.sql+") UNION ALL SELECT 'OUTBOUND',n FROM ("+second.query.sql+")",
+         args:[...first.query.args,...second.query.args]}
+      : first.query,
     {sql:"WITH selected AS MATERIALIZED ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
       "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity,h.product_name productName,h.unit historicalUnit,h.location_name historicalLocation,sr.reason "+
-      "FROM selected s JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
-      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
+      "FROM selected s CROSS JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
+      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:pageArgs},
     ...(dashboard && bounded ? [{sql:"SELECT type,count(*) n FROM transactions WHERE created_at>=? AND created_at<? GROUP BY type",args:[start,end]}] : [])
   ],"read");
-  if (!dashboard) {
-    const totals=historyTotals.get(db) || new Map();
-    if(totals.size>=64) totals.delete(totals.keys().next().value);
-    totals.set(total.key,{revision:rev.rows[0].value,n:count.rows[0].n});
-    historyTotals.set(db,totals);
-  }
+  const totals=historyTotals.get(db) || new Map();
+  totalsToRead.forEach(({key,cutoff},index)=>{
+    if(totals.size>=64 && !totals.has(key)) totals.delete(totals.keys().next().value);
+    totals.set(key,{revision:rev.rows[0].value,n:count.rows[index].n,cutoff});
+  });
+  historyTotals.set(db,totals);
   if (!dashboard && page>1 && !rows.rows.length) {
     const last=Math.max(1,Math.ceil(count.rows[0].n/size));
     if (last<page) {
@@ -196,7 +210,7 @@ async function history(db,params,dashboard=false) {
 }
 
 // Only load rows needed to validate the command, inside the same write transaction.
-async function context(tx,input) {
+async function context(tx,input,checks=[]) {
   const movement=input.operation==="transactions";
   const purchase=input.operation==="purchase";
   const ids=Array.isArray(input.items)?[...new Set(input.items.map(i=>i?.productId).filter(Number.isSafeInteger))]:[];
@@ -211,8 +225,15 @@ async function context(tx,input) {
     queries.push(productsSQL);
     if (Number.isSafeInteger(input.product?.id)) queries.push({sql:stockSQL+" WHERE product_id=?",args:[input.product.id]});
   }
-  const [rev,locations,products,stock,existing]=await tx.batch(queries);
-  return {revision:rev.rows[0].value,locations:locations.rows,products:products.rows.map(p=>({...p,active:Boolean(p.active)})),
+  if(movement) queries.push({sql:`SELECT value AS latest,
+    NOT EXISTS(SELECT 1 FROM app_meta WHERE key IN (SELECT 'movement:'||value FROM json_each(?))
+      AND value=marker.value) AS disjoint FROM app_meta marker WHERE key='movement:latest'`,args});
+  const results=await tx.batch([...queries,...checks]);
+  const [rev,locations,products,stock,existing,guard]=results.slice(0,queries.length);
+  const marker=movement && guard.rows[0];
+  return {checks:results.slice(queries.length),
+    disjoint:marker?.latest===rev.rows[0].value && marker?.disjoint===1,
+    revision:rev.rows[0].value,locations:locations.rows,products:products.rows.map(p=>({...p,active:Boolean(p.active)})),
     productStocks:stock?.rows||[],transactions:existing?.rows||[],purchaseRecords:existing?.rows||[]};
 }
 

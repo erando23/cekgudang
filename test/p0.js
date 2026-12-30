@@ -118,6 +118,17 @@ async function run(){
   assert.equal((await api(finance,"purchases")).purchaseRecords.length,1);
   assert.equal((await api(staff,"stocks")).prices[a.id],undefined);
   assert.equal((await api(finance,"stocks")).prices[a.id].item.unitPrice,123);
+  const receive=(productId,locationId)=>command("transactions",{
+    transaction:{type:"INBOUND",id:crypto.randomUUID(),sourceLocationId:locationId,destLocationId:null},
+    items:[{productId,locationId,quantity:1}]},3);
+  const independent=receive(b.id,2),same=receive(a.id,3),stale=receive(b.id,2);
+  await api(staff,"transactions",receive(a.id,3));
+  await api(staff,"transactions",same,409);
+  await api(staff,"transactions",independent);
+  await api(staff,"transactions",independent);
+  await api(staff,"transactions",stale,409);
+  revision+=2;
+  assert.deepEqual(await stock(),[1,1]);
   const excel=new (require("exceljs").Workbook)();
   const sheet=excel.addWorksheet("Barang");
   sheet.addRows([["Nama Barang","Satuan","Min Stok","Stok","Lokasi"],["Kopi","kg",1,4,"Freezer A"],["KOPI","kg",1,4,"Freezer A"],["X","kg",0,-1,"Freezer A"],["Y","kg",0,1,"Luar"],["Z","",0,1,"Freezer A"]]);
@@ -185,6 +196,10 @@ async function run(){
         console.log(size,route,"median ms",times.sort((a,b)=>a-b)[2].toFixed(1),"bytes",Buffer.byteLength(JSON.stringify(data)));
       }
       const firstPage=await api(staff,"history?page=1");
+      const rareStart=performance.now();
+      const rare=await api(staff,"history?productId="+b.id);
+      assert.ok(rare.transactionItems.length && rare.transactionItems.every(line=>line.productId===b.id));
+      console.log("Rare product ms",Math.round(performance.now()-rareStart));
       const page2=await api(staff,"history?page=2");
       assert.equal(new Set([...firstPage.transactions,...page2.transactions].map(t=>t.id)).size,18);
       const beyond=await api(staff,"history?page="+(firstPage.pageCount+1));
@@ -192,6 +207,15 @@ async function run(){
       const lastPage=await api(staff,"history?page="+firstPage.pageCount);
       assert.deepEqual(beyond.transactions,lastPage.transactions);
       assert.equal(lastPage.transactions.length,size%9||9);
+      const realNow=Date.now;
+      try {
+        const month=new URLSearchParams("productId=1&period=month");
+        const history=()=>require("../inventory").history(fixture,month);
+        assert.ok((await history()).pageCount>1);
+        Date.now=()=>realNow()+31*86400000;
+        assert.equal((await history()).pageCount,1);
+        assert.equal((await history()).transactions.length,0);
+      } finally {Date.now=realNow}
       const writeStart=performance.now();
       const movement=command("transactions",{transaction:{id:crypto.randomUUID(),type:"INBOUND",sourceLocationId:1,destLocationId:null},items:[{productId:1,locationId:1,quantity:2}]},3);
       assert.deepEqual(await api(staff,"transactions",movement),{revision:++revision});
@@ -221,6 +245,19 @@ async function run(){
       assert.equal((await api(admin,query+999999)).purchaseRecords.length,1);
       assert.equal((await api(finance,query+1)).billing.total,0);
       assert.equal((await api(admin,query+"1&q=load-00001")).billing.total,1);
+      for (const [term,total] of [["Contoh",10000],["absen",0]]) {
+        const times=[];
+        for(let i=0;i<5;i++){
+          const start=performance.now();
+          const result=await api(admin,query+"2&listOnly=1&q="+term);
+          times.push(performance.now()-start);
+          assert.equal(result.billing.total,total);
+          assert.equal(result.purchaseRecords.length,total?9:0);
+          assert.equal(result.analytics,undefined);
+          if(total) assert.deepEqual(result.purchaseRecords,(await api(admin,query+2+"&listOnly=1")).purchaseRecords);
+        }
+        console.log("Search",term,"median ms",times.sort((a,b)=>a-b)[2].toFixed(1));
+      }
       assert.equal((await api(admin,query+"1&outlet=6")).billing.total,0);
       assert.equal((await api(finance,"purchases?detail=load-00001")).items.length,0);
       assert.equal((await api(admin,"purchases?detail=load-00001")).items.length,1);

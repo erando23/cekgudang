@@ -84,7 +84,7 @@ function applyStock(snapshot) {
 }
 let syncing=false;
 function canSync() {
-  return !(route==="purchase" && state.billStatus==="loading") && !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
+  return !(route==="purchase" && ["loading","searching"].includes(state.billStatus)) && !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
     ["dashboard","master","inbound","outbound","purchase","history"].includes(route) &&
     !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
 }
@@ -102,6 +102,7 @@ async function syncStock() {
       if (purchaseFilterDate===state.calendarDay) purchaseFilterDate=day;
       if (purchaseFilterMonth===state.calendarDay?.slice(0,7)) purchaseFilterMonth=day.slice(0,7);
     }
+    if(route==="purchase" && state.billStatus==="failed") return await loadBills(purchasePage);
     const changes=policy.compareVersions(state.versions,check.versions);
     if(!rollover && changes.size===1 && changes.has("user") && check.revision===state.revision){
       const directory=await getData("directory");
