@@ -71,3 +71,37 @@
 
 #history-results, .content, .rank-list span, .outlet-spend-head span { overflow-wrap:anywhere; }
 .rank-list span, .outlet-spend-head span { white-space:normal; }
+
+/* Inventory hierarchy, compact controls and keyboard navigation */
+:root:not([data-theme=dark]) { --bg:#f5f7f8; --shadow:0 2px 6px #173a4210; }
+.daily .stock-overview { gap:1px; background:var(--border); border-radius:16px; }
+.daily .stock-overview .stock-metric { border:0; background:var(--card); }
+.daily .stock-metric strong,.stat strong,td { font-variant-numeric:tabular-nums; }
+.daily .stock-overview [data-stock-filter=low] { --tone:var(--warning-text); }
+.daily .stock-overview [data-stock-filter=empty] { --tone:var(--danger); }
+.daily .stock-overview [data-stock-filter=safe] { --tone:var(--success); }
+.daily .stock-overview .stock-metric[data-stock-filter] {
+  color:var(--tone,var(--text));
+  background:color-mix(in srgb,var(--tone,var(--primary)) 5%,var(--card));
+}
+.daily .stock-overview .stock-metric svg {color:var(--tone,var(--accent-text))}
+.daily .stock-overview .stock-metric:hover {box-shadow:inset 0 0 0 2px var(--primary)}
+.daily [data-slot=card-header] {border-bottom:1px solid var(--border)}
+.daily [data-slot=card-title] {letter-spacing:-.02em}
+.stock-time button, .quick-links [data-slot=button] {border-radius:999px;min-height:44px}
+main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);outline-offset:2px}
+[data-page=master] .master-search select:has(option:checked:not([value=""]):not([value=all])) {
+  color:var(--accent-text);border-color:var(--primary);background:var(--primary-soft)
+}
+.master-search select option {color:var(--text);background:var(--input)}
+@media(max-width:480px) {
+  [data-page=master] .master-search {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}
+  .master-search input {grid-row:1;grid-column:1/-1;padding-right:74px}
+  .master-search [data-action=clear-master-search] {grid-row:1;grid-column:2;justify-self:end;width:64px;border-radius:0 10px 10px 0}
+  .master-search select {font-size:16px;padding-inline:5px}
+  .bottom-nav button {min-width:0;padding-inline:1px}
+  body:has([data-page=master]) .bottom-nav button {flex-direction:column;gap:2px;min-height:44px}
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}

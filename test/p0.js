@@ -129,6 +129,21 @@ async function run(){
   await api(staff,"transactions",stale,409);
   revision+=2;
   assert.deepEqual(await stock(),[1,1]);
+  const devices=[[staff,3,a.id,3],[staff2,second.user.id,b.id,2],[admin,1,1,1]];
+  const requests=devices.map(([,userId,id,loc])=>({...receive(id,loc),userId}));
+  const overlap=receive(a.id,3);
+  const simultaneous=await Promise.all(devices.map(([cookie],i)=>api(cookie,"transactions",requests[i])));
+  assert.deepEqual(simultaneous.map(x=>x.revision).sort((x,y)=>x-y),[revision+1,revision+2,revision+3]);
+  revision+=3;
+  await api(staff,"transactions",overlap,409);
+  await api(staff,"transactions",requests[0]);
+  assert.deepEqual(await stock(),[2,2]);
+  const beforeEdit=receive(1,1);
+  await api(admin,"products",command("product-update",{product:{...a,locationId:3,minStock:5}}));
+  revision++;
+  await api(staff,"transactions",receive(b.id,2));
+  revision++;
+  await api(staff,"transactions",beforeEdit,409);
   const excel=new (require("exceljs").Workbook)();
   const sheet=excel.addWorksheet("Barang");
   sheet.addRows([["Nama Barang","Satuan","Min Stok","Stok","Lokasi"],["Kopi","kg",1,4,"Freezer A"],["KOPI","kg",1,4,"Freezer A"],["X","kg",0,-1,"Freezer A"],["Y","kg",0,1,"Luar"],["Z","",0,1,"Freezer A"]]);
@@ -195,6 +210,14 @@ async function run(){
         } else assert.equal(data.revision,revision);
         console.log(size,route,"median ms",times.sort((a,b)=>a-b)[2].toFixed(1),"bytes",Buffer.byteLength(JSON.stringify(data)));
       }
+      const dayTimes=[];
+      for(let i=0;i<6;i++){
+        const start=performance.now();
+        const summary=await api(admin,"dashboard?"+bounds);
+        dayTimes.push(Math.round(performance.now()-start));
+        assert.ok(summary.todayInbound>=size-100);
+      }
+      console.log("Dashboard with date bounds ms",dayTimes);
       const firstPage=await api(staff,"history?page=1");
       const rareStart=performance.now();
       const rare=await api(staff,"history?productId="+b.id);

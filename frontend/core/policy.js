@@ -7,7 +7,9 @@ export function mergeProduct(base, mine, latest) {
   return {merged,conflicts};
 }
 export function syncDelay(route,idle){
-  return idle>=60000?60000:["inbound","outbound","purchase"].includes(route)?15000:30000;
+  if(idle>=60000) return 60000;
+  if(idle<20000 && ["master","dashboard","inbound","outbound"].includes(route)) return 10000;
+  return ["inbound","outbound","purchase"].includes(route)?15000:30000;
 }
 export function compareVersions(previous,next) {
   return new Set(["stock","product","transaction","purchase","user"].filter(k=>previous?.[k]!==next?.[k]));

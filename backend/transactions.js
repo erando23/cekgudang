@@ -18,14 +18,16 @@ async function writeOperation(input, user, version) {
       await transaction.rollback();
       return {revision:current.revision};
     }
-    // Only rebase across one verified, disjoint inventory movement.
-    if (!(operation==="transactions" && revision===current.revision-1 && current.disjoint))
+    // Rebase only within an uninterrupted sequence of tracked stock movements.
+    if (!(operation==="transactions" && revision<current.revision && current.disjoint))
       assertStateRevision(revision, current.revision);
     const statements = operation === "transactions" ? stockChangesFor(current,input,user)
       : operation === "purchase" ? purchaseChanges(current,input,user) : productChanges(current,input,user);
     const domains=operation==="purchase"?["purchase"]:operation==="transactions"?["stock","transaction"]:
       operation==="product-adjust"?["transaction","stock"]:["product","stock"];
     if(operation==="transactions") {
+      statements.push({sql:"INSERT OR REPLACE INTO app_meta(key,value) VALUES ('movement:base',?)",
+        args:[current.movementBase]});
       statements.push({sql:"INSERT OR REPLACE INTO app_meta(key,value) SELECT 'movement:'||value,? FROM json_each(?)",
         args:[current.revision+1,JSON.stringify(["latest",...current.products.map(p=>p.id)])]});
     }

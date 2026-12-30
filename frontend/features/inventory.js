@@ -131,11 +131,11 @@ function renderMaster() {
           <form id="master-search-form" class="master-search" role="search">
             <input name="query" type="search" aria-label="Cari stok" value="${escapeAttribute(masterSearchQuery)}" placeholder="Cari barang atau lokasi" autocomplete="off" />
             <select aria-label="Lokasi gudang" name="location">
-              <option value="">Semua lokasi</option>
+              <option value="">Lokasi</option>
               ${optionHtml(storageLocations(),masterLocation)}
             </select>
             <select name="status" aria-label="Status stok">
-              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${label}</option>`).join("")}
+              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${key==="all"?"Status":label}</option>`).join("")}
             </select>
             <button type="button" data-action="clear-master-search">Reset</button>
           </form>

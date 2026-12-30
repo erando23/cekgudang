@@ -27,7 +27,11 @@ async function readView(path,apply,retry=true,listOnly=false) {
   } catch(error) {
     if (generation!==stateGeneration || request!==viewRequest) return;
     if (error.status===401) expireSession();
-    else if(route==="purchase" && path.startsWith("purchases?")) billStatus("failed");
+    else if(route==="purchase" && (path.startsWith("purchases?") || ["loading","searching"].includes(state.billStatus))) {
+      // A failed navigation can leave the interrupted bill search without a timer.
+      billStatus("failed");
+      if(!path.startsWith("purchases?")) toast("Riwayat belum dapat dimuat.");
+    }
     else toast("Data belum dapat dimuat. Coba lagi.");
   } finally { message.remove(); }
 }

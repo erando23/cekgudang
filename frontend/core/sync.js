@@ -156,7 +156,7 @@ function scheduleSync(){
 for(const event of ["pointerdown","keydown"]) document.addEventListener(event,()=>{
   const idle=Date.now()-lastActivity;
   lastActivity=Date.now();
-  if(policy && idle>=60000){syncStock();scheduleSync()}
+  if(policy && idle>=20000){syncStock();scheduleSync()}
 },{passive:true});
 document.addEventListener("visibilitychange",()=>{
   if(!policy) return;

@@ -169,6 +169,17 @@ await ev(()=>syncStock());
 await page.waitForFunction(()=>!state.billStatus);
 assert.equal(await ev(()=>state.billing.total),0);
 assert.ok(await page.locator(".purchase-dashboard").isVisible());
+await page.route("**/api/history?*",r=>r.abort(),{times:1});
+await ev(async()=>{
+  const field=document.querySelector("[name=recordSearch]");
+  field.value="pending";
+  field.dispatchEvent(new Event("input"));
+  await setRoute("history");
+});
+assert.equal(await ev(()=>state.billStatus),"failed");
+await ev(()=>syncStock());
+assert.ok(await page.locator(".purchase-record-list").isVisible());
+assert.equal(await ev(()=>state.loadedBills),await ev(()=>purchasePath()));
 const filtered=page.waitForRequest(r=>r.url().includes("q=unmatched"));
 await page.locator("[name=recordSearch]").fill("unmatched");
 assert.equal(new URL((await filtered).url()).searchParams.get("listOnly"),"1");

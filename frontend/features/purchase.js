@@ -412,15 +412,15 @@ function renderPurchaseDashboardPage() {
           <p class="muted">${escapeAttribute(outletLabel)} - ${escapeAttribute(recordPeriodLabel)}.</p>
         </div>
         <form id="purchase-record-filter-form" class="purchase-record-filter">
-          <select name="recordOutlet">
+          <select name="recordOutlet" aria-label="Outlet catatan">
             <option value="all" ${purchaseRecordOutletFilter === "all" ? "selected" : ""}>Global</option>
             ${destinationLocations().map((location) => `<option value="${location.id}" ${Number(purchaseRecordOutletFilter) === location.id ? "selected" : ""}>${escapeAttribute(location.name)}</option>`).join("")}
           </select>
-          <select name="recordPeriod">
+          <select name="recordPeriod" aria-label="Periode catatan">
             <option value="day" ${purchaseRecordPeriod === "day" ? "selected" : ""}>Per hari</option>
             <option value="month" ${purchaseRecordPeriod === "month" ? "selected" : ""}>Per bulan</option>
           </select>
-          <input name="recordSearch" type="search" placeholder="Cari ID, item, catatan" value="${escapeAttribute(purchaseRecordSearch)}" />
+          <input name="recordSearch" aria-label="Cari nota" type="search" placeholder="Cari ID, item, catatan" value="${escapeAttribute(purchaseRecordSearch)}" />
         </form>
       </div>
       <div class="purchase-record-list">
