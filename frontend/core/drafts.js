@@ -138,16 +138,19 @@ function bindDraftFields() {
 
 function offerRecovery() {
   const type=JSON.parse(pendingWrite.json).transaction?.type?.toLowerCase() || JSON.parse(pendingWrite.json).operation;
-  if (type===route) {
-    document.querySelectorAll("main form,main [data-purchase-cart-field],main [data-remove-cart],main [data-action^=clear-]").forEach(el=>el.inert=true);
+  const editor=document.querySelector("dialog.editor .modal");
+  const moduleName=type.startsWith("product-") || type==="import"?"master":type;
+  if (moduleName===route) {
+    document.querySelectorAll("main form,main [data-purchase-cart-field],main [data-remove-cart],main [data-action^=clear-]").forEach(el=>{el.inert=true;el.dataset.pendingLock=""});
   }
   if (document.querySelector("#recover")) return;
   const button=document.createElement("button");
   button.id="recover";
   button.className="btn";
-  button.textContent="Periksa penyimpanan tertunda";
+  button.type="button";
+  button.textContent="Periksa penyimpanan tertunda / "+({inbound:"Masuk",outbound:"Keluar",purchase:"Belanja",master:"Stok"}[moduleName]||type);
   button.onclick=recoverPending;
-  app.prepend(button);
+  (editor||app).prepend(button);
 }
 
 async function recoverPending() {
@@ -155,16 +158,27 @@ async function recoverPending() {
   const {operation,userId,revision,requestId,...data}=JSON.parse(pendingWrite.json);
   if (userId!==session.userId) return expireSession();
   const type=operation==="transactions"?data.transaction.type.toLowerCase():operation;
+  const {origin,scroll}=pendingWrite;
   if (await saveState(operation,data)) {
     if (type==="inbound") inboundCart=[];
     if (type==="outbound") outboundCart=[];
     if (type==="purchase") purchaseCart=[];
     delete draftFields[type+"-add"];
     reviews.delete(type);
-    route="dashboard";
-    state.transactions=state.dashboard.transactions;
-    state.transactionItems=state.dashboard.transactionItems;
+    const master=operation.startsWith("product-") || operation==="import";
+    if(master){
+      masterModalOpen=false;
+      masterEditingProductId=null;
+      if(operation==="import") csvImportPreview=null;
+    }
+    route=master?"master":type;
+    if(origin==="dashboard" && master) route=origin;
+    productDetailId=null;
     render();
+    const target=master && data.product?.id?document.querySelector(`[data-edit-product="${Number(data.product.id)}"]`):null;
+    const focus=target||document.querySelector("main form input:not([disabled]),main button");
+    focus?.focus({preventScroll:true});
+    window.scrollTo(0,scroll||0);
     toast("Penyimpanan sebelumnya terkonfirmasi.");
   }
 }

@@ -227,7 +227,7 @@ function renderProductModal() {
         <div class="modal-head">
           <div>
             <h2 id="product-modal-title">${title}</h2>
-            <p class="muted">${editingProduct ? "Admin dapat mengubah nama, satuan, minimum stok, dan lokasi barang." : "Single item baru akan dibuat dengan stok awal 0 di satu lokasi penyimpanan."}</p>
+            <p class="muted">${editingProduct ? "Simpan edit master sebelum memulai konversi atau opname." : "Single item baru akan dibuat dengan stok awal 0 di satu lokasi penyimpanan."}</p>
           </div>
           <button class="btn ghost small" type="button" data-action="close-product-modal">Tutup</button>
         </div>
@@ -239,7 +239,7 @@ function renderProductModal() {
           <div class="form-grid">
             <div class="field">
               <label>Satuan</label>
-              <input name="unit" placeholder="kg / pcs / pack" value="${editingProduct ? escapeAttribute(editingProduct.unit) : ""}" required />
+              <input name="unit" ${editingProduct?"readonly":""} placeholder="kg / pcs / pack" value="${editingProduct ? escapeAttribute(editingProduct.unit) : ""}" required />
             </div>
             <div class="field">
               <label>Minimum stok</label>
@@ -250,22 +250,30 @@ function renderProductModal() {
             <label>Lokasi penyimpanan</label>
             <select name="locationId">${optionHtml(storageLocations(), editingProduct ? editingProduct.locationId : "")}</select>
           </div>
-          ${editingProduct?`<div id="conversion" hidden>
-            <label>Jumlah satuan baru per 1 ${escapeAttribute(editingProduct.unit)}<input type="number" step="any" name="factor" min="0"></label>
-            <label>Alasan konversi<input name="reason" maxlength="300"></label>
-            <small>Periksa ulang minimum stok dalam satuan baru.</small>
-          </div>
-          <details class="opname"><summary>Sesuaikan stok fisik</summary>
-            <label>Hasil hitung (${escapeAttribute(editingProduct.unit)})<input name="physical" type="number" min="0" step="1"></label>
-            <label>Alasan selisih<input name="adjustReason" maxlength="300"></label>
-            <button class="btn secondary" type="button" data-adjust>Catat penyesuaian</button>
-          </details>`:""}
+          ${editingProduct?`<div class="actions">
+            <button type="button" class="btn secondary" data-task="conversion">Konversi satuan</button>
+            <button type="button" class="btn secondary" data-task="opname">Sesuaikan stok fisik</button>
+          </div>`:""}
           ${isAdmin() ? "" : `<p class="muted">Untuk Staff, minimum stok otomatis 0 dan dapat dirapikan Admin nanti.</p>`}
           <div class="actions">
             <button class="btn" type="submit">${submitLabel}</button>
             <button class="btn ghost" type="button" data-action="close-product-modal">Batal</button>
           </div>
         </form>
+        ${editingProduct?["conversion","opname"].map(task=>`
+          <form id="${task}" hidden>
+            <p data-source></p>
+            ${task==="conversion"?`
+              <label class="field">Satuan baru<input name="unit" required></label>
+              <label class="field"><span data-factor></span><input type="number" step="any" name="factor" min="0" required></label>
+              <label class="field">Minimum dalam satuan baru<input type="number" name="minStock" min="0" required></label>
+              <label class="field">Alasan konversi<input name="reason" required maxlength="300"></label>`:`
+              <label class="field">Hasil hitung fisik<input name="physical" type="number" min="0" required></label>
+              <label class="field">Alasan selisih<input name="adjustReason" required maxlength="300"></label>`}
+            <p aria-live="polite" data-result></p>
+            <button class="btn" type="submit">${task==="conversion"?"Konfirmasi konversi":"Catat penyesuaian"}</button>
+            <button class="btn ghost" type="button" data-back>Kembali</button>
+          </form>`).join(""):""}
       </section>
     </dialog>
   `;
@@ -375,19 +383,11 @@ function bindMaster() {
   if (productForm) {
     if(masterEditingProductId){
       productForm.base={...productById(masterEditingProductId)};
-      productForm.elements.unit.oninput=()=>{productForm.querySelector("#conversion").hidden=productForm.elements.unit.value.trim()===productForm.base.unit};
-      productForm.querySelector("[data-adjust]").onclick=()=>adjustStock(productForm);
+      bindStockTasks(productForm);
     }
     productForm.addEventListener("submit", (event) => {
       event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      saveProduct({base:productForm.base,factor:Number(form.get("factor")),reason:form.get("reason"),
-        id: masterEditingProductId,
-        name: form.get("name"),
-        unit: form.get("unit"),
-        minStock: isAdmin() ? Number(form.get("minStock")) : 0,
-        locationId: Number(form.get("locationId")),
-      });
+      saveProduct(forms.productDraft(productForm,masterEditingProductId,isAdmin()));
     });
   }
   document
@@ -462,11 +462,14 @@ async function saveProduct(input) {
     const product = productById(input.id);
     if (!product) return toast("Barang tidak ditemukan.");
     if (unit!==input.base.unit) {
+      if (!input.factor) return toast("Gunakan konversi satuan.");
       const converted=totalStock(input.id)*input.factor;
       if (!input.reason?.trim() || !(input.factor>0) || !Number.isSafeInteger(converted)) return toast("Isi alasan dan faktor konversi yang menghasilkan stok bulat.");
       if (!window.confirm(`Ubah ${totalStock(input.id)} ${input.base.unit} menjadi ${converted} ${unit}? Minimum baru ${minStock} ${unit}.`)) return;
     }
-    if (!(await saveState("product-update",{base:input.base,factor:input.factor,reason:input.reason,product:{id:input.id,name,unit,minStock,locationId}}))) return;
+    const data={base:input.base,product:{id:input.id,name,unit,minStock,locationId}};
+    if(input.factor) Object.assign(data,{factor:input.factor,reason:input.reason});
+    if (!(await saveState("product-update",data))) return;
     masterModalOpen = false;
     masterEditingProductId = null;
     toast("Barang berhasil diperbarui.");
@@ -489,10 +492,48 @@ async function restoreProduct(id){
   if(await confirmAction("Aktifkan kembali "+productById(id).name+"?","Aktifkan") && await saveState("product-activate",{product:{id}})) render();
 }
 
+function bindStockTasks(master){
+  const title=document.querySelector("#product-modal-title"),original=title.textContent;
+  for(const button of master.querySelectorAll("[data-task]")){
+    const form=document.getElementById(button.dataset.task);
+    const conversion=form.id==="conversion", fields=form.elements;
+    button.onclick=()=>{
+      if(["name","minStock","locationId"].some(k=>master.elements[k].value!==String(master.base[k])))
+        return toast("Simpan atau batalkan perubahan master dahulu.");
+      if(master.querySelector(".merge-choice")) return toast("Selesaikan konflik edit terlebih dahulu.");
+      const p=form.base={...master.base,stock:totalStock(master.base.id)};
+      form.reset();
+      title.textContent=button.textContent;
+      master.hidden=true;
+      form.hidden=false;
+      form.querySelector("[data-source]").textContent=
+        `#${p.id} ${p.name} / ${locationById(p.locationId).name} / Stok ${p.stock} ${p.unit} / ${currentUser().name}`;
+      if(conversion) form.querySelector("[data-factor]").textContent="Jumlah satuan baru per 1 "+p.unit;
+      form.oninput=()=>{
+        const result=conversion?p.stock*fields.factor.valueAsNumber:fields.physical.valueAsNumber-p.stock;
+        form.querySelector("[data-result]").textContent=!Number.isFinite(result)?"":conversion?
+          `Hasil ${result} ${fields.unit.value}`:`Selisih ${result>0?"+":""}${result} ${p.unit}`;
+      };
+      form.oninput();
+      form.querySelector("input").focus();
+    };
+    form.querySelector("[data-back]").onclick=()=>{
+      form.reset();form.hidden=true;master.hidden=false;title.textContent=original;button.focus();
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(!conversion) return adjustStock(form);
+      const unit=fields.unit.value.trim(),factor=fields.factor.valueAsNumber;
+      if(unit===form.base.unit || !(factor>0)) return toast("Periksa satuan tujuan dan faktor.");
+      saveProduct({...form.base,base:form.base,unit,factor,reason:fields.reason.value,minStock:fields.minStock.valueAsNumber});
+    };
+  }
+}
+
 async function adjustStock(form){
   const product=form.base, quantity=form.elements.physical.valueAsNumber,reason=form.elements.adjustReason.value.trim();
-  if (!Number.isSafeInteger(quantity)||quantity<0||!reason) return toast("Isi jumlah fisik dan alasan selisih.");
-  if (!window.confirm(`Catat opname ${product.name} dari ${totalStock(product.id)} menjadi ${quantity} ${product.unit}? Perubahan master lain tidak disimpan.`)) return;
+  if (!Number.isSafeInteger(quantity)||quantity<0||!reason || quantity===product.stock) return toast("Isi jumlah fisik dan alasan selisih.");
+  if (!window.confirm(`Catat opname ${product.name} dari ${totalStock(product.id)} menjadi ${quantity} ${product.unit}? Selisih ${quantity-product.stock} ${product.unit}. Alasan ${reason}.`)) return;
   if(await saveState("product-adjust",{product:{id:product.id,quantity},base:product,reason})){
     masterModalOpen=false;
     masterEditingProductId=null;
@@ -508,7 +549,7 @@ function reconcileEditor(data){
   const labels={name:"Nama",unit:"Satuan",minStock:"Minimum",locationId:"Lokasi"};
   for (const key of Object.keys(merged)) form.elements[key].value=merged[key];
   form.base={...latest};
-  form.elements.unit.oninput();
+
   form.querySelectorAll(".merge-choice").forEach(el=>el.remove());
   for(const key of conflicts){
     const label=document.createElement("label");
@@ -520,7 +561,7 @@ function reconcileEditor(data){
     for(const [who,value] of [["Terbaru",latest[key]],["Saya",data.product[key]]]){
       select.add(new Option(who+" · "+(key==="locationId"?locationById(value)?.name:value),String(value)));
     }
-    select.onchange=()=>{if(select.value){form.elements[key].value=select.value;form.elements.unit.oninput()}};
+    select.onchange=()=>{if(select.value){form.elements[key].value=select.value}};
     label.append(select);form.prepend(label);
   }
   toast(conflicts.length?"Pilih nilai untuk kolom yang berubah bersamaan.":"Perubahan terbaru digabungkan. Tinjau sebelum menyimpan ulang.",0);

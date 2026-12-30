@@ -87,6 +87,7 @@ const publicFiles = new Map([
   ["/index.html", "index.html"],
   ["/user-admin.js", "frontend/features/users.js"],
   ["/app.js", "app.js"],
+  ["/forms.js","frontend/core/forms.js"],
   ["/policy.js","frontend/core/policy.js"],
   ["/styles.css", "styles.css"],
   ["/template-nota-belanja.csv", "template-nota-belanja.csv"],
@@ -468,11 +469,14 @@ function productChanges(current, input, user) {
         !current.locations.some(l=>l.type==="STORAGE" && l.id===locationId)) throw stateError("Data barang tidak valid.");
     if (old && input.base && ["name","unit","locationId","minStock"].some(k=>input.base[k]!==old[k]))
       throw stateError("Versi barang berubah. Buka ulang formulir.");
+    if (old && old.unit===unit.trim() && input.factor!=null) throw stateError("Satuan tujuan harus berbeda.");
     if (old && old.unit!==unit.trim()) {
       const stock=current.productStocks[0], factor=input.factor;
-      if (!stock || current.productStocks.length!==1 || !Number.isFinite(factor) || factor<=0 ||
+      if (!stock || current.productStocks.length!==1 || input.base?.id!==id ||
+          input.base.stock!==stock.quantity || stock.locationId!==old.locationId ||
+          name.trim()!==old.name || locationId!==old.locationId || !Number.isFinite(factor) || factor<=0 ||
           !Number.isSafeInteger(stock.quantity*factor) || stock.quantity*factor>0 && stock.quantity*factor<1 ||
-          typeof input.reason!=="string" || !input.reason.trim())
+          typeof input.reason!=="string" || !input.reason.trim() || input.reason.length>300)
         throw stateError("Perubahan satuan memerlukan faktor konversi, jumlah bulat dan alasan.");
       statements.push({sql:"UPDATE product_stocks SET quantity=? WHERE product_id=?",args:[stock.quantity*factor,id]});
     }
@@ -616,7 +620,7 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
-  const authentication = await authenticatedUser(request);
+  const authentication = await authenticatedUser(request,request.method==="GET" && pathname==="/api/revision" ? inventory.revisionQuery : null);
   if (!authentication) {
     clearSessionCookie(response);
     sendJson(response, 401, { error: "Sesi login tidak valid atau sudah berakhir." });
@@ -661,7 +665,7 @@ async function handleApi(request, response, pathname) {
       return sendJson(response,200,{viewer,users:users.rows});
     }
     if (pathname==="/api/revision") {
-      return sendJson(response,200,{viewer,...await inventory.revision(db)});
+      return sendJson(response,200,{viewer,...inventory.revision(authentication.snapshot)});
     }
     if (pathname==="/api/prices" && user.role!=="STAFF") return sendJson(response,200,{...await inventory.prices(db,user),viewer});
     if (pathname==="/api/stocks" || pathname==="/api/state") {
@@ -761,6 +765,12 @@ const readyDb = () => (dbReady ||= initDb());
 const server = http.createServer(async (request, response) => {
   try {
     response.started=performance.now();
+    if (IS_PRODUCTION) response.once("finish",()=>{
+      const path=request.url.split("?")[0];
+      const endpoint=path.match(/^\/(?:api\/[a-z-]+|health)(?=\/|$)/)?.[0];
+      if(endpoint) console.log(JSON.stringify({endpoint,method:request.method,status:response.statusCode,
+        ms:Math.round(performance.now()-response.started),bytes:response.getHeader("Content-Length")}));
+    });
     await readyDb();
     setSecurityHeaders(response);
     const url = new URL(request.url, `http://${request.headers.host}`);

@@ -54,16 +54,17 @@ function clearSessionCookie(response) {
   response.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
 }
 
-async function authenticatedUser(request) {
+async function authenticatedUser(request, revisionQuery) {
   const session = requestSession(request);
   if (!session) return null;
-  const result = await db.execute({
+  const lookup = {
     sql: "SELECT id, name, username, role FROM users WHERE id = ? AND active = 1 AND session_version = ?",
     args: [session.userId, session.version ?? -1],
-  });
+  };
+  const [result,snapshot]=revisionQuery ? await db.batch([lookup,revisionQuery],"read") : [await db.execute(lookup)];
   const row = result.rows[0];
   return row
-    ? { session, user: { id: Number(row.id), name: row.name, username: row.username, role: row.role } }
+    ? { session, snapshot, user: { id: Number(row.id), name: row.name, username: row.username, role: row.role } }
     : null;
 }
 

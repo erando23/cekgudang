@@ -10,8 +10,30 @@ function purchasePath(listOnly=false){
   if(listOnly) params.set("listOnly","1");
   return "purchases?"+params;
 }
+function billStatus(status){
+  state.billStatus=status;
+  const box=document.querySelector("[data-bill-status]");
+  if(!box) return;
+  box.closest("main").classList.toggle("stale-bills",Boolean(status));
+  box.hidden=!status;
+  box.replaceChildren();
+  if(!status) return;
+  const params=new URLSearchParams(purchasePath().split("?")[1]);
+  box.textContent=(status==="loading"?"Memuat":"Data lama disembunyikan. Gagal memuat")+
+    " Belanja "+params.get("date")+" / "+params.get("month")+" ";
+  if(status==="failed"){
+    const retry=document.createElement("button");
+    retry.className="btn secondary";
+    retry.textContent="Coba lagi";
+    retry.onclick=()=>loadBills(purchasePage);
+    box.append(retry);
+  }
+}
 function applyBills(data){
   purchasePage=data.billing.page;
+  state.loadedBills=purchasePath();
+  billStatus("");
+  state.syncedAt=new Date().toISOString();
   state.billing=data.billing;
   state.purchaseRecords=data.purchaseRecords;
   state.purchaseItems=[];
@@ -19,7 +41,9 @@ function applyBills(data){
 }
 function loadBills(page=1,listOnly=false){
   clearTimeout(purchaseSearchDebounce);
+  listOnly=listOnly && !state.billStatus && state.loadedBills===purchasePath();
   purchasePage=page;
+  billStatus("loading");
   return readView(purchasePath(listOnly),applyBills,true,listOnly);
 }
 function billList(){
@@ -119,15 +143,6 @@ function updatePurchasePriceInput(formElement) {
   if (preview) preview.textContent = formatCurrency(price);
 }
 
-function purchaseCartHeaderFromForm(formElement) {
-  return {
-    date: String(formElement.date.value || ""),
-    outletLocationId: Number(formElement.outletLocationId.value),
-    type: String(formElement.type.value || "PURCHASE"),
-    note: String(formElement.note.value || "").trim(),
-  };
-}
-
 function canUsePurchaseCartHeader(header) {
   if (!header.outletLocationId) return toast("Outlet wajib dipilih."), false;
   if (!header.date) return toast("Pilih tanggal nota."),false;
@@ -222,7 +237,7 @@ async function importPurchaseCsv(event, formElement) {
   if (!file) return;
   if (!file.name.toLowerCase().endsWith(".csv")) return toast("Gunakan file CSV.");
   if (file.size > 2 * 1024 * 1024) return toast("Ukuran CSV maksimal 2 MB.");
-  const header = purchaseCartHeaderFromForm(formElement);
+  const header = forms.purchaseCartHeaderFromForm(formElement);
   if (!canUsePurchaseCartHeader(header)) return;
   const generation = stateGeneration;
   try {
@@ -258,6 +273,7 @@ function renderPurchase() {
       </div>
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
+    <div class="panel" data-bill-status role="status" hidden></div>
     ${purchaseMode==="input" ? `<section class="expense-overview">
       <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
       <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
@@ -604,6 +620,7 @@ function renderPurchaseRecordCard(record) {
 }
 
 function bindPurchase() {
+  billStatus(state.billStatus || (state.loadedBills!==purchasePath()?"failed":""));
   bindBillDetails();
   document.querySelectorAll("[data-purchase-mode]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -653,6 +670,8 @@ function bindPurchase() {
       purchaseRecordOutletFilter = recordFilterForm.recordOutlet.value || "all";
       purchaseRecordPeriod = recordFilterForm.recordPeriod.value || "day";
       purchaseRecordSearch = recordFilterForm.recordSearch.value || "";
+      viewRequest++;
+      billStatus("loading");
       clearTimeout(purchaseSearchDebounce);
       purchaseSearchDebounce=setTimeout(()=>{if(recordFilterForm.isConnected) loadBills(1,true)},250);
     });
@@ -670,7 +689,7 @@ function bindPurchase() {
   const formElement = document.getElementById("purchase-add");
   if (!formElement) return;
   const syncHeader=()=>{
-    const header=purchaseCartHeaderFromForm(formElement);
+    const header=forms.purchaseCartHeaderFromForm(formElement);
     const summary=document.querySelector("[data-bill-summary]");
     if(summary) summary.textContent=[locationById(header.outletLocationId)?.name,header.date,header.type==="ADJUSTMENT"?"Koreksi":"Belanja",header.note].filter(Boolean).join(" · ");
   };
@@ -693,7 +712,7 @@ function bindPurchase() {
     const quantity = Number(form.get("quantity"));
     const unitPrice = parseCurrencyInput(form.get("unitPrice"));
     if (!itemName) return toast("Nama item belanja wajib diisi.");
-    const header = purchaseCartHeaderFromForm(formElement);
+    const header = forms.purchaseCartHeaderFromForm(formElement);
     const item = purchaseCartItemFromInput(header, { name: itemName, quantity, unitPrice, unit: form.get("unit") });
     if (!item?.unit) return toast("Satuan wajib diisi.");
     if (header.type === "PURCHASE" && quantity <= 0) return toast("Jumlah belanja normal harus lebih dari 0.");
@@ -749,7 +768,7 @@ async function submitPurchase() {
   if (!purchaseCart.length) return toast("Daftar belanja masih kosong.");
   const form=document.querySelector("#purchase-add");
   if (!form.date.value || !form.date.reportValidity()) return toast("Pilih tanggal nota.");
-  const first=purchaseCartHeaderFromForm(form);
+  const first=forms.purchaseCartHeaderFromForm(form);
   if(first.type==="PURCHASE" && purchaseCart.some(i=>i.quantity<=0 || i.unitPrice<0)) return toast("Periksa jumlah dan harga belanja normal.");
   if(!canUsePurchaseCartHeader(first)) return;
   const outlet = locationById(first.outletLocationId);

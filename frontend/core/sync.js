@@ -84,7 +84,7 @@ function applyStock(snapshot) {
 }
 let syncing=false;
 function canSync() {
-  return !document.activeElement?.matches("[data-purchase-cart-field],#history-search:invalid") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
+  return !(route==="purchase" && state.billStatus==="loading") && !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
     ["dashboard","master","inbound","outbound","purchase","history"].includes(route) &&
     !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
 }
@@ -96,6 +96,7 @@ async function syncStock() {
     const check=await getData("revision");
     if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
     if (check.viewer.userId!==session.userId) return expireSession();
+    state.checkedAt=new Date().toISOString();
     const day=todayInputValue(),rollover=state.calendarDay!==day;
     if(rollover){
       if (purchaseFilterDate===state.calendarDay) purchaseFilterDate=day;
@@ -107,7 +108,7 @@ async function syncStock() {
       if(generation!==stateGeneration || request!==viewRequest || !canSync()) return;
       state.users=directory.users;
       state.versions=check.versions;
-      state.syncedAt=new Date().toISOString();
+
       renderKeepingInput();
       return;
     }
@@ -120,7 +121,7 @@ async function syncStock() {
       if([priceData,bills].some(d=>d && d.revision!==check.revision)) return;
       if(bills) applyBills(bills);
       if(hasDraft("purchase")) reviews.add("purchase");
-      Object.assign(state,{revision:check.revision,versions:check.versions,prices:priceData?.prices||{},syncedAt:new Date().toISOString()});
+      Object.assign(state,{revision:check.revision,versions:check.versions,prices:priceData?.prices||{}});
       if(route==="purchase" || route==="master") renderKeepingInput();
       else {
         const label=document.querySelector(".stock-time span");
@@ -129,21 +130,17 @@ async function syncStock() {
       }
       return;
     }
-    if ((rollover || check.revision!==state.revision) && route==="history") return await showHistory(historyPage);
-    const snapshot=!rollover && check.revision===state.revision?{...check,syncedAt:new Date().toISOString()}:await snapshotFor(route,session.userId,true,
+    if ((rollover || check.revision!==state.revision) && route==="history") return await showHistory(historyPage,historyTab,itemHistoryProductId,historyRange,historyKind,true);
+    if(!rollover && check.revision===state.revision) return;
+    const snapshot=await snapshotFor(route,session.userId,true,
       changes.has("purchase")||changes.has("product")?null:{revision:check.revision,prices:state.prices});
     if (generation!==stateGeneration || request!==viewRequest || !canSync()) return;
     updateNetwork(true);
     if (rollover || snapshot.revision!==state.revision) applyStock(snapshot);
-    else {
-      state.syncedAt=snapshot.syncedAt;
-      const time=document.querySelector(".stock-time span");
-      if (time) time.textContent=syncLabel();
-    }
   } catch(error) {
-    if (generation!==stateGeneration) return;
+    if (generation!==stateGeneration || request!==viewRequest) return;
     if (error.status===401) expireSession();
-    else updateNetwork(false);
+    else {updateNetwork(false);if(route==="purchase") billStatus("failed");}
   } finally { syncing=false; }
 }
 

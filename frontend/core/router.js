@@ -6,7 +6,7 @@ async function readView(path,apply,retry=true,listOnly=false) {
   try {
     const data=await getData(path);
     if (generation!==stateGeneration || request!==viewRequest || saving) return;
-    const refreshReport=listOnly && data.revision!==state.revision;
+    const refreshReport=listOnly && (data.revision!==state.revision || state.calendarDay!==todayInputValue());
     if(refreshReport) return loadBills(purchasePage);
     const snapshot=data.revision===state.revision && state.calendarDay===todayInputValue() ? {...state,syncedAt:new Date().toISOString()} :
       await snapshotFor("dashboard",session.userId);
@@ -19,11 +19,15 @@ async function readView(path,apply,retry=true,listOnly=false) {
     if (snapshot.revision!==state.revision) markReviews();
     state=migrateState(snapshot);
     apply(data);
-    if(listOnly && route==="purchase" && document.querySelector("#purchase-record-filter-form")) updateBills();
+    if(listOnly && route==="purchase" && document.querySelector("#purchase-record-filter-form")) {
+      updateBills();
+      document.querySelector(".stock-time span").textContent=syncLabel();
+    }
     else renderKeepingInput();
   } catch(error) {
     if (generation!==stateGeneration || request!==viewRequest) return;
     if (error.status===401) expireSession();
+    else if(route==="purchase" && path.startsWith("purchases?")) billStatus("failed");
     else toast("Data belum dapat dimuat. Coba lagi.");
   } finally { message.remove(); }
 }
@@ -39,7 +43,7 @@ function renderKeepingInput() {
   for (const [id,name,value,focused,start,end,form] of saved) {
     const el=next.find(n=>id?n.id===id:name && n.name===name && n.closest("form")?.id===form);
     if (!el || el.type==="file") continue;
-    if (el.matches("#stock-lookup input,.global-search input") || (focused && id!=="history-search")) el.value=value;
+    if (el.matches("#stock-lookup input,.global-search input") || (focused && id!=="history-search" && !el.closest("#purchase-filter-form,#purchase-record-filter-form"))) el.value=value;
     if (focused && !productDetailId) {
       el.focus({preventScroll:true});
       if (start!==null) el.setSelectionRange(start,end);
@@ -48,12 +52,14 @@ function renderKeepingInput() {
   window.scrollTo(0,y);
 }
 
-function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=historyRange,kind=historyKind) {
+let historyQuery=null;
+function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=historyRange,kind=historyKind,preserveQuery=false) {
   const params = calendarParams(range);
   params.set("page",page);
   if (tab==="item" && id) params.set("productId",id);
   if (kind) params.set("kind",kind);
   return readView("history?"+params,data=>{
+    if(!preserveQuery) historyQuery=null;
     historyRange=range;
     historyKind=kind;
     route="history";
@@ -68,6 +74,7 @@ function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=history
 }
 
 function setRoute(nextRoute) {
+  clearTimeout(purchaseSearchDebounce);
   viewRequest++;
   if (nextRoute==="history") return showHistory();
   if (nextRoute==="purchase" && canAccessRoute("purchase")) {

@@ -30,3 +30,29 @@
   [data-sheet=record] .draft-count {position:absolute;right:3px;top:0}
 }
 #recover {position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:100}
+
+.editor form[hidden], [data-bill-status][hidden], #history-results[hidden],
+.stale-bills :is(.purchase-dashboard,.expense-overview,.purchase-chart-grid,.purchase-summary-grid,.purchase-record-list,.purchase-history-panel .muted,[data-bill-count]) {display:none}
+.editor :is(#conversion,#opname):not([hidden]), #history-options {display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+#history-options button {text-align:left;white-space:normal;min-height:44px}
+#history-options [aria-selected=true] {outline:2px solid var(--accent-text)}
+
+.outlet-chart-row { grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px 12px; }
+.outlet-chart-row strong { white-space:normal; overflow-wrap:anywhere; }
+.outlet-chart-track { grid-column:1/-1; grid-row:2; }
+.outlet-chart-row > strong { text-align:right; }
+.outlet-chart, .outlet-chart-row, .outlet-chart-row > *, .grid > * { min-width:0; }
+.panel, .modal, .stat, .suggestions, td, .product-link { overflow-wrap:anywhere; }
+@media(max-width:540px){
+  .outlet-chart-row { grid-template-columns:minmax(0,1fr); }
+  .outlet-chart-track { grid-row:3; }
+  .outlet-chart-row > strong { text-align:left; }
+}
+:focus-visible { scroll-margin-block:80px; }
+@media(max-height:500px){
+  .modal-backdrop .modal { max-height:calc(100dvh - 16px); padding:12px; scroll-padding-bottom:68px; }
+  #product-form > .actions:last-child { position:sticky; bottom:-12px; padding-block:6px; background:var(--card); }
+}
+
+#history-results, .content, .rank-list span, .outlet-spend-head span { overflow-wrap:anywhere; }
+.rank-list span, .outlet-spend-head span { white-space:normal; }

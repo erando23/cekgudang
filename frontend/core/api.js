@@ -15,9 +15,10 @@ async function getData(path) {
 
 async function snapshotFor(view, owner, retry=true, cache=null) {
   const day=todayInputValue();
+  const billsPath=view==="purchase" && owner?purchasePath():null;
   const [stocks,dashboard,extra]=await Promise.all([
     getData(cache?"stocks?prices=skip":"stocks"),getData("dashboard?"+calendarParams("today")),
-    view==="history"?getData("history?page=1"):view==="purchase" && owner?getData(purchasePath()):null
+    view==="history"?getData("history?page=1"):billsPath?getData(billsPath):null
   ]);
   const expected=owner || stocks.viewer.userId;
   if ([stocks,dashboard,extra].some(data=>data && data.viewer.userId!==expected)) {
@@ -29,7 +30,7 @@ async function snapshotFor(view, owner, retry=true, cache=null) {
     throw Error("Data sedang berubah.");
   }
   if(cache) stocks.prices=cache.prices;
-  return {...dashboard,...extra,...stocks, calendarDay:day, syncedAt:new Date().toISOString(),
+  return {...dashboard,...extra,...stocks,...(extra?.billing?{loadedBills:billsPath}:{}), calendarDay:day, syncedAt:new Date().toISOString(),
     transactions:extra?.transactions||dashboard.transactions,
     transactionItems:extra?.transactionItems||dashboard.transactionItems,
     purchaseRecords:extra?.purchaseRecords||[],purchaseItems:extra?.purchaseItems||[],
@@ -52,7 +53,7 @@ async function saveState(operation, data) {
     return false;
   }
   const retrying=Boolean(pendingWrite);
-  pendingWrite ||= {signature, json:JSON.stringify({...body,requestId:requestKey()})};
+  pendingWrite ||= {origin:typeof route==="undefined"?null:route,scroll:typeof window==="undefined"?0:window.scrollY,signature, json:JSON.stringify({...body,requestId:requestKey()})};
   // A reload during a write must never offer the same cart as a new transaction.
   if (typeof window !== "undefined") {
     if (!persistDrafts()) {
@@ -83,9 +84,30 @@ async function saveState(operation, data) {
           markReviews();
           rejected=true;
           pendingWrite=null;
+          // Invalidate the old inputs even if fetching the new stock also fails.
+          if(masterModalOpen && (data.factor || operation==="product-adjust")){
+            document.querySelector(data.factor?"#conversion":"#opname")?.reset();
+            const result=document.querySelector(".editor form:not([hidden]) [data-result]");
+            if(result) result.textContent="Konflik. Menunggu stok terbaru.";
+          }
           const latest=await snapshotFor(route,session.userId);
           if (generation!==stateGeneration) return false;
           state=migrateState(latest);
+          if (masterModalOpen && (data.factor || operation==="product-adjust")) {
+            const master=document.getElementById("product-form");
+            const latestProduct=productById(data.product.id);
+            if(master && latestProduct?.active){
+              master.base={...latestProduct};
+              for(const key of ["name","unit","locationId","minStock"]) master.elements[key].value=latestProduct[key];
+              master.querySelector(data.factor?"[data-task=conversion]":"[data-task=opname]").onclick();
+            }else{
+              masterEditingProductId=null;
+              masterModalOpen=false;
+              render();
+            }
+            toast("Stok atau data berubah. Periksa asal terbaru dan isi ulang seluruh nilai.",0);
+            return false;
+          }
           if (masterModalOpen && operation==="product-update") { reconcileEditor(data); return false; }
           if (!masterModalOpen) render();
           toast("Data berubah. Periksa kembali input sebelum menyimpan ulang.",6000);
@@ -118,9 +140,13 @@ async function saveState(operation, data) {
     message.remove();
     saving = false;
     app.inert = false;
+    if(rejected){
+      document.querySelector("#recover")?.remove();
+      document.querySelectorAll("[data-pending-lock]").forEach(el=>{el.inert=false;delete el.dataset.pendingLock});
+    }
     if (pendingWrite || rejected) persistDrafts();
     if (pendingWrite && session) offerRecovery();
-    if (rejected && document.querySelector("#recover") && !masterModalOpen) render();
+
   }
 }
 

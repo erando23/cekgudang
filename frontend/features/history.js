@@ -137,11 +137,13 @@ function renderItemHistory() {
       <p class="muted">Pilih barang untuk melihat stok dan pergerakan pada periode terpilih.</p>
       <div class="field" style="margin-top: 14px;">
         <label for="history-search">Nama barang, termasuk arsip</label>
-        <input id="history-search" type="search" list="history-options" placeholder="Ketik nama barang" autocomplete="off"
+        <input id="history-search" type="search" role="combobox" aria-controls="history-options" aria-expanded="false" placeholder="Ketik nama barang" autocomplete="off"
           value="${escapeAttribute(selectedProduct?historyLabel(selectedProduct):"")}">
-        <datalist id="history-options">${state.products.map(p=>`<option value="${escapeAttribute(historyLabel(p))}"></option>`).join("")}</datalist>
+        <small id="history-hint" role="status"></small>
+        <div id="history-options" role="listbox"></div>
       </div>
     </section>
+    <div id="history-results">
     ${
       selectedProduct
         ? `
@@ -176,6 +178,7 @@ function renderItemHistory() {
       </div>
     </section>
     ${selectedProduct ? historyControls({page:historyPage,pageCount:state.pageCount}) : ""}
+    </div>
   `;
 }
 
@@ -216,24 +219,74 @@ function bindHistory() {
   });
   const search=document.getElementById("history-search");
   if (!search) return;
+  const list=document.querySelector("#history-options"),hint=document.querySelector("#history-hint");
+  const results=document.querySelector("#history-results");
+  let choices=[],index=-1;
+  function choose(product){
+    historyQuery=search.value=historyLabel(product);
+    results.hidden=true;
+    list.replaceChildren();
+    search.setAttribute("aria-expanded","false");
+    hint.textContent="Memuat riwayat...";
+    showHistory(1,"item",String(product.id)).then(()=>{
+      if(search.isConnected && historyQuery===search.value) hint.textContent="Belum dimuat. Tekan Enter untuk mencoba lagi.";
+    });
+  }
+  function suggest(){
+    index=-1;
+    results.hidden=true;
+    const q=search.value.trim().toLowerCase();
+    choices=state.products.filter(p=>historyLabel(p).toLowerCase().includes(q)).slice(0,8);
+    hint.textContent=choices.length?"Pilih barang dengan panah dan Enter. Escape untuk batal.":"Tidak ada barang yang cocok. Periksa nama barang.";
+    search.setAttribute("aria-expanded",String(!!choices.length));
+    search.removeAttribute("aria-activedescendant");
+    list.replaceChildren(...choices.map((p,i)=>{
+      const b=document.createElement("button");
+      b.className="btn secondary";
+      b.id="history-option-"+i;
+      b.setAttribute("role","option");
+      b.textContent=historyLabel(p)+" / "+(productLocation(p.id)?.name||"-")+" / Stok "+totalStock(p.id)+" "+p.unit;
+      b.onclick=()=>choose(p);
+      return b;
+    }));
+  }
+  if(historyQuery!==null){search.value=historyQuery;suggest()}
   search.onfocus=()=>search.select();
   search.oninput=()=>{
-    const match=state.products.find(p=>historyLabel(p)===search.value);
-    if(match || !search.value) {search.setCustomValidity("");showHistory(1,"item",match?String(match.id):"")}
-    else {
-      viewRequest++;
-      search.setCustomValidity("Pilih barang dari daftar.");
-    }
+    viewRequest++;
+    historyQuery=search.value;
+    suggest();
+    const exact=choices.find(p=>historyLabel(p)===search.value);
+    if(exact) choose(exact);
   };
   search.onkeydown=e=>{
-    if(e.key==="Escape"){e.preventDefault();search.blur()}
+    if(e.key==="Escape"){
+      e.preventDefault();
+      viewRequest++;
+      historyQuery=null;
+      const selected=productById(Number(itemHistoryProductId));
+      search.value=selected?historyLabel(selected):"";
+      list.replaceChildren();
+      hint.textContent="";
+      results.hidden=false;
+      search.setAttribute("aria-expanded","false");
+      search.removeAttribute("aria-activedescendant");
+    }
+    if(["ArrowDown","ArrowUp"].includes(e.key)){
+      e.preventDefault();
+      if(!list.children.length) suggest();
+      if(!choices.length) return;
+      index=e.key==="ArrowDown"?(index+1)%choices.length:index<=0?choices.length-1:index-1;
+      [...list.children].forEach((b,i)=>b.setAttribute("aria-selected",String(i===index)));
+      search.setAttribute("aria-activedescendant",list.children[index].id);
+      list.children[index].scrollIntoView({block:"nearest"});
+    }
     if(e.key==="Enter"){
-      const found=state.products.find(p=>p.name.toLowerCase()===search.value.trim().toLowerCase());
-      if(found) showHistory(1,"item",String(found.id));
-      else search.reportValidity();
+      e.preventDefault();
+      const found=choices[index]||choices.find(p=>p.name.toLowerCase()===search.value.trim().toLowerCase())||choices[0];
+      if(found) choose(found);
     }
   };
-  search.onblur=()=>{const p=productById(itemHistoryProductId);search.value=p?historyLabel(p):"";search.setCustomValidity("")};
 }
 
 function historyLabel(p){return productSearchLabel(p)+(p.active?"":" · Arsip")}

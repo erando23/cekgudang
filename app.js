@@ -370,7 +370,8 @@ function bindPageEvents() {
   if (refresh) refresh.onclick=async()=>{
     const request=++viewRequest, generation=stateGeneration;
     if (pendingWrite) return toast("Selesaikan penyimpanan sebelumnya dahulu.");
-    if (route==="history") return showHistory(historyPage);
+    if (route==="history") return showHistory(historyPage,historyTab,itemHistoryProductId,historyRange,historyKind,true);
+    if (route==="purchase") return loadBills(purchasePage);
     refresh.disabled=true;
     refresh.textContent="Memuat…";
     try {
@@ -571,9 +572,9 @@ document.body.append(backTop);
 window.addEventListener("scroll",()=>{backTop.hidden=!session || window.scrollY<window.innerHeight;},{passive:true});
 window.addEventListener("offline",()=>updateNetwork(false));
 window.addEventListener("online",()=>pendingWrite?recoverPending():syncStock());
-let policy;
-import("./policy.js").then(async module=>{
-  policy=module;
+let policy,forms;
+Promise.all([import("./policy.js"),import("./forms.js")]).then(async modules=>{
+  [policy,forms]=modules;
   if (!API_BASE) return render();
   await hydrateStateFromBackend();
   scheduleSync();

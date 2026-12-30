@@ -106,8 +106,8 @@ async function run(){
   const second=await api(admin,"users",{name:"Beta",username:"beta",role:"STAFF",password:"Beta-password-123"});
   const staff2=await api("","login",{username:"beta",password:"Beta-password-123"});
   const last=(id)=>command("transactions",{transaction:{type:"OUTBOUND",id:crypto.randomUUID(),sourceLocationId:3,destLocationId:5},items:[{productId:a.id,locationId:3,quantity:4}]},id);
-  const attempts=await Promise.all([staff,staff2].map((cookie,i)=>fetch(url+"/api/transactions",{method:"POST",headers:{cookie},body:JSON.stringify(last(i?second.user.id:3))})));
-  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
+  const attempts=await Promise.all([staff,staff2,admin].map((cookie,i)=>fetch(url+"/api/transactions",{method:"POST",headers:{cookie},body:JSON.stringify(last([3,second.user.id,1][i]))})));
+  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409,409]);
   revision++;
   await api(staff,"transactions",last(3),403);
   await api(staff,"transactions",{...last(3),revision:null},403);
@@ -160,6 +160,7 @@ async function run(){
       await fixture.batch([
         {sql:"WITH RECURSIVE seq(n) AS (SELECT ? UNION ALL SELECT n+1 FROM seq WHERE n<?) INSERT INTO transactions SELECT printf('test-%06d',n),'INBOUND',3,1,NULL,? FROM seq",args:[start+1,size,new Date().toISOString()]},
         {sql:"INSERT INTO transaction_items(transaction_id,product_id,location_id,quantity) SELECT id,1,1,1 FROM transactions WHERE id LIKE 'test-%' AND id>printf('test-%06d',?)",args:[start]},
+        {sql:"UPDATE app_meta SET value=? WHERE key='state_revision'",args:[++revision]},
         {sql:"UPDATE product_stocks SET quantity=quantity+? WHERE product_id=1 AND location_id=1",args:[size-start]}
       ],"write");
       for(const route of ["dashboard","history?page=2","history?productId=1&period=month&page=2","stocks"]){
@@ -178,6 +179,7 @@ async function run(){
           assert.equal(data.transactionItems.length,9);
           assert.equal(data.page,2);
           assert.ok(data.pageCount>100);
+          if(route==="history?page=2") assert.equal(data.pageCount,Math.ceil(size/9));
           assert.ok(Buffer.byteLength(JSON.stringify(data))<10000);
         } else assert.equal(data.revision,revision);
         console.log(size,route,"median ms",times.sort((a,b)=>a-b)[2].toFixed(1),"bytes",Buffer.byteLength(JSON.stringify(data)));
@@ -204,6 +206,12 @@ async function run(){
       const t=performance.now();
       const report=await api(admin,query+1);
       console.log("10000 bills ms",Math.round(performance.now()-t),"bytes",Buffer.byteLength(JSON.stringify(report)));
+      const legacy=await api(admin,"purchases");
+      assert.equal(legacy.purchaseRecords.length,100);
+      assert.ok(legacy.purchaseItems.every(item=>legacy.purchaseRecords.some(r=>r.id===item.purchaseId)));
+      const startPrices=performance.now();
+      await api(admin,"prices");
+      console.log("Prices ms",Math.round(performance.now()-startPrices));
       assert.equal(report.billing.total,10000);
       assert.equal(report.analytics.day[0].total,80000000);
       assert.equal(report.analytics.month[0].records,10000);
@@ -254,7 +262,7 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
         const res=await fetch(local+u.pathname+u.search,{headers:{cookie},redirect:"error"});
         return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
       }
-      if(!["/","/app.js","/policy.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
+      if(!["/","/app.js","/policy.js","/forms.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
       return route.continue();
     });
     await page.goto(base);

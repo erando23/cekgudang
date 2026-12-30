@@ -109,6 +109,7 @@ function saveSession(nextSession) {
     masterLocation = "";
     masterModalOpen = masterLowOnly = false;
     clearTabDrafts();
+    historyQuery=null;
     historyTab="transaction"; historyPage=1; historyRange="all"; historyKind=""; purchaseMode="input";
     masterSearchQuery = purchaseRecordSearch = itemHistoryProductId = "";
     clearTimeout(purchaseSearchDebounce);

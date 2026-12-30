@@ -14,6 +14,10 @@ function purchaseChanges(current, {record,items}, user) {
     statements.push({sql:"INSERT INTO purchase_items(purchase_id,product_id,free_name,quantity,unit,unit_price,subtotal) VALUES (?,?,?,?,?,?,?)",
       args:[record.id,productId??null,productId==null?freeName.trim():null,quantity,unit,unitPrice,quantity*unitPrice]});
   }
+  // Capture only new receipts, never infer names while importing legacy data.
+  statements.push({sql:`INSERT INTO bill_names(line_id,name)
+    SELECT i.id,p.name FROM purchase_items i JOIN products p ON p.id=i.product_id
+    WHERE i.purchase_id=?`,args:[record.id]});
   return statements;
 }
 

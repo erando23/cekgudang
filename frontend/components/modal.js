@@ -31,7 +31,7 @@ function bindEditor() {
   title.id ||= "editor-title";
   dialog.setAttribute("aria-labelledby",title.id);
   const form=dialog.querySelector("form");
-  const values=()=>form && JSON.stringify([...new FormData(form)]);
+  const values=()=>form && JSON.stringify([...dialog.querySelectorAll("form")].map(f=>[...new FormData(f)]));
   const initial=values();
   const trigger=masterEditingProductId?`[data-edit-product="${masterEditingProductId}"]`:
     form?'[data-action="open-product-modal"]':"#excel-import";

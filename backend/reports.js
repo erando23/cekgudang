@@ -3,9 +3,9 @@ async function report(db,user,params) {
   const owner=user.role==="ADMIN"?"1":"r.user_id="+Number(user.id);
   const rev="SELECT value FROM app_meta WHERE key='state_revision'";
   if (params.has("detail")) {
-    const [v,items]=await db.batch([rev,{sql:`SELECT i.id,i.quantity,i.unit,i.unit_price unitPrice,i.subtotal,
-      coalesce(i.free_name,p.name) name FROM purchase_records r JOIN purchase_items i ON i.purchase_id=r.id
-      LEFT JOIN products p ON p.id=i.product_id WHERE ${owner} AND r.id=? ORDER BY i.id`,args:[params.get("detail")]}],"read");
+    const [v,items]=await db.batch([rev,{sql:`SELECT i.id,i.product_id productId,i.quantity,i.unit,i.unit_price unitPrice,i.subtotal,
+      coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama') name FROM purchase_records r JOIN purchase_items i ON i.purchase_id=r.id
+      LEFT JOIN bill_names b ON b.line_id=i.id LEFT JOIN products p ON p.id=i.product_id WHERE ${owner} AND r.id=? ORDER BY i.id`,args:[params.get("detail")]}],"read");
     return {revision:v.rows[0].value,items:items.rows};
   }
   const page=Number(params.get("page")||1),date=params.get("date"),month=params.get("month");
@@ -23,8 +23,8 @@ async function report(db,user,params) {
     if(outlet){where+=" AND r.outlet_location_id=?";args.push(outlet)}
     if(q){
       where+=` AND (instr(lower(r.id||' '||coalesce(r.note,'')),lower(?)) OR
-        EXISTS(SELECT 1 FROM purchase_items i LEFT JOIN products p ON p.id=i.product_id
-          WHERE i.purchase_id=r.id AND instr(lower(coalesce(i.free_name,p.name)),lower(?))) OR
+        EXISTS(SELECT 1 FROM purchase_items i LEFT JOIN bill_names b ON b.line_id=i.id LEFT JOIN products p ON p.id=i.product_id
+          WHERE i.purchase_id=r.id AND instr(lower(coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama')),lower(?))) OR
         EXISTS(SELECT 1 FROM users u WHERE u.id=r.user_id AND instr(lower(u.name),lower(?))) OR
         EXISTS(SELECT 1 FROM locations l WHERE l.id=r.outlet_location_id AND instr(lower(l.name),lower(?))))`;
       args.push(q,q,q,q);
@@ -44,8 +44,8 @@ async function report(db,user,params) {
     queries.push(totals(day),totals(monthly));
     if(summary) queries.push(
       {sql:`SELECT r.date,sum(i.subtotal) total ${join} WHERE ${owner} AND ${monthly[0]} GROUP BY r.date ORDER BY r.date`,args:monthly[1]},
-      {sql:`SELECT coalesce(i.free_name,p.name) name,sum(i.subtotal) total ${join} LEFT JOIN products p ON p.id=i.product_id
-        WHERE ${owner} AND ${selected} GROUP BY coalesce(i.free_name,p.name) ORDER BY total DESC,name LIMIT 5`,args:selectedArgs});
+      {sql:`SELECT coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama') name,sum(i.subtotal) total ${join} LEFT JOIN bill_names b ON b.line_id=i.id LEFT JOIN products p ON p.id=i.product_id
+        WHERE ${owner} AND ${selected} GROUP BY coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama') ORDER BY total DESC,name LIMIT 5`,args:selectedArgs});
   }
   const [v,count,records,d,m,trend,top]=await db.batch(queries,"read");
   const total=count.rows[0].n,pages=Math.max(1,Math.ceil(total/9));

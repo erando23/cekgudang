@@ -4,6 +4,7 @@ const stockSQL = "SELECT product_id AS productId,location_id AS locationId,quant
 const locationsSQL = "SELECT id,name,type FROM locations ORDER BY id";
 
 const indexStatements = [
+    "CREATE TABLE IF NOT EXISTS bill_names (line_id INTEGER PRIMARY KEY REFERENCES purchase_items(id) ON DELETE CASCADE, name TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sync_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS line_snapshots (line_id INTEGER PRIMARY KEY REFERENCES transaction_items(id) ON DELETE CASCADE, product_name TEXT, unit TEXT, location_name TEXT)",
     "CREATE TABLE IF NOT EXISTS stock_reasons (transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, reason TEXT NOT NULL)",
@@ -67,8 +68,8 @@ function purchaseFilter(user) {
 
 const versionSQL="SELECT domain,version FROM sync_versions";
 const versions=result=>Object.fromEntries(result.rows.map(row=>[row.domain,row.version]));
-async function revision(db) {
-  const result=await db.execute("SELECT value,domain,version FROM app_meta LEFT JOIN sync_versions ON 1 WHERE key='state_revision'");
+const revisionQuery="SELECT value,domain,version FROM app_meta LEFT JOIN sync_versions ON 1 WHERE key='state_revision'";
+function revision(result) {
   return {revision:result.rows[0].value,versions:versions({rows:result.rows.filter(r=>r.domain)})};
 }
 function priceSQL(user){
@@ -95,12 +96,26 @@ async function stocks(db,user,skipPrices=false) {
 }
 
 async function purchases(db,user) {
-  const filter=purchaseFilter(user);
+  const limit=100;
+  const recent="SELECT id FROM purchase_records r WHERE "+purchaseFilter(user)+" ORDER BY date DESC,created_at DESC,id DESC LIMIT "+limit;
+  const filter="r.id IN ("+recent+")";
   const [rev,records,items]=await db.batch([revisionSQL,
     "SELECT id,outlet_location_id outletLocationId,user_id userId,date,note,type,created_at createdAt FROM purchase_records r WHERE "+filter+" ORDER BY date,created_at,id",
-    "SELECT i.id,purchase_id purchaseId,product_id productId,free_name freeName,quantity,unit,unit_price unitPrice,subtotal FROM purchase_items i JOIN purchase_records r ON r.id=i.purchase_id WHERE "+filter+" ORDER BY i.id"
+    "SELECT i.id,purchase_id purchaseId,product_id productId,free_name freeName,(SELECT name FROM bill_names WHERE line_id=i.id) productName,quantity,unit,unit_price unitPrice,subtotal FROM purchase_items i JOIN purchase_records r ON r.id=i.purchase_id WHERE "+filter+" ORDER BY i.id"
   ],"read");
-  return {revision:rev.rows[0].value,purchaseRecords:records.rows,purchaseItems:items.rows};
+  return {revision:rev.rows[0].value,limit,purchaseRecords:records.rows,purchaseItems:items.rows};
+}
+
+// Reuse exact totals only when the read transaction sees the same revision.
+const historyTotals=new WeakMap();
+function countQuery(db,from,args){
+  const sql="SELECT count(*) n"+from;
+  const key=JSON.stringify([sql,args]);
+  const cached=historyTotals.get(db)?.get(key);
+  return {key,query:cached ? {
+    sql:"SELECT CASE WHEN ("+revisionSQL+")=? THEN ? ELSE ("+sql+") END n",
+    args:[cached.revision,cached.n,...args]
+  } : {sql,args}};
 }
 
 // Limit by transaction before joining its lines, so multi-location records stay together.
@@ -141,16 +156,23 @@ async function history(db,params,dashboard=false) {
     " FROM transaction_items WHERE product_id=?":from;
   const selection = "SELECT t.id"+(product?",line.id lineId":"")+ordered+
     " ORDER BY t.created_at DESC,t.id DESC"+(product?",line.id DESC":"")+" LIMIT ? OFFSET ?";
+  const total=countQuery(db,countFrom,args);
   const [rev,count,rows,daily]=await db.batch([revisionSQL,
     dashboard
       ? "SELECT 'INBOUND' type,count(*) n FROM transactions WHERE type='INBOUND' UNION ALL SELECT 'OUTBOUND',count(*) FROM transactions WHERE type='OUTBOUND'"
-      : {sql:"SELECT count(*) n"+countFrom,args},
+      : total.query,
     {sql:"WITH selected AS MATERIALIZED ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
       "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity,h.product_name productName,h.unit historicalUnit,h.location_name historicalLocation,sr.reason "+
       "FROM selected s JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
       (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:[...args,size,(page-1)*size]},
     ...(dashboard && bounded ? [{sql:"SELECT type,count(*) n FROM transactions WHERE created_at>=? AND created_at<? GROUP BY type",args:[start,end]}] : [])
   ],"read");
+  if (!dashboard) {
+    const totals=historyTotals.get(db) || new Map();
+    if(totals.size>=64) totals.delete(totals.keys().next().value);
+    totals.set(total.key,{revision:rev.rows[0].value,n:count.rows[0].n});
+    historyTotals.set(db,totals);
+  }
   if (!dashboard && page>1 && !rows.rows.length) {
     const last=Math.max(1,Math.ceil(count.rows[0].n/size));
     if (last<page) {
@@ -194,4 +216,4 @@ async function context(tx,input) {
     productStocks:stock?.rows||[],transactions:existing?.rows||[],purchaseRecords:existing?.rows||[]};
 }
 
-module.exports={prices,revision,indexes,upgradeExisting,stocks,history,purchases,context};
+module.exports={prices,revisionQuery,revision,indexes,upgradeExisting,stocks,history,purchases,context};
