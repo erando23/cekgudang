@@ -338,13 +338,14 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
     page.setDefaultTimeout(10000);
     const errors=[];
     page.on("pageerror",err=>errors.push(err.message));
-    let offline=false;
+    let offline=false,holdRevision;
     await page.context().route("**/*",async route=>{
       const req=route.request(),u=new URL(req.url());
       if(u.origin!==base || req.method()!=="GET") return route.abort();
       if(u.pathname.startsWith("/api/")){
         if(offline) return route.abort();
         const res=await fetch(local+u.pathname+u.search,{headers:{cookie},redirect:"error"});
+        if(u.pathname==="/api/revision" && holdRevision) await holdRevision();
         return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
       }
       if(!["/","/app.js","/policy.js","/forms.js","/user-admin.js","/styles.css"].includes(u.pathname)) return route.abort();
@@ -427,8 +428,22 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
     }
     await page.evaluate(()=>showHistory(1,"item","1","all",""));
     const old=await page.evaluate(()=>totalStock(1));
-    await otherStaff();
-    await page.evaluate(()=>syncStock());
+    // Hold a previously read revision while another device commits a movement.
+    await page.waitForFunction(()=>!syncing);
+    let captured,release,timeout;
+    const ready=new Promise((resolve,reject)=>{
+      captured=resolve;
+      timeout=setTimeout(()=>reject(Error("Revision request did not start")),10000);
+    });
+    const gate=new Promise(resolve=>{release=resolve});
+    holdRevision=()=>{holdRevision=null;captured();return gate};
+    await page.evaluate(()=>{void syncStock()});
+    try {
+      await ready;
+      await otherStaff();
+      await page.evaluate(()=>{window.nextCheck=syncStock()});
+    } finally { clearTimeout(timeout);release(); }
+    await page.evaluate(()=>window.nextCheck);
     assert.equal(await page.evaluate(()=>totalStock(1)),old+1);
     await page.evaluate(()=>setRoute("purchase"));
     for (const [width,height] of [[320,640],[360,740],[390,844],[740,360],[1024,768],[1280,800]]) {

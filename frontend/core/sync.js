@@ -82,15 +82,32 @@ function applyStock(snapshot) {
   }
   window.scrollTo(0,top);
 }
-let syncing=false;
+let syncing=null,queuedGeneration=null;
 function canSync() {
   return !(route==="purchase" && ["loading","searching"].includes(state.billStatus)) && !document.activeElement?.matches("[data-purchase-cart-field]") && session && !document.hidden && !saving && !pendingWrite && !isHydrating &&
     ["dashboard","master","inbound","outbound","purchase","history"].includes(route) &&
     !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
 }
 async function syncStock() {
-  if (syncing || !canSync()) return;
-  syncing=true;
+  if (!canSync()) return;
+  if (syncing) {
+    // The in-flight revision may precede a newer commit. Coalesce callers
+    // into one follow-up read and let them await its result.
+    queuedGeneration=stateGeneration;
+    return syncing;
+  }
+  syncing=drainSync();
+  return syncing;
+}
+async function drainSync(){
+  try {
+    do {
+      queuedGeneration=null;
+      await checkStock();
+    } while(queuedGeneration!==null && queuedGeneration===stateGeneration && canSync());
+  } finally { syncing=null;queuedGeneration=null; }
+}
+async function checkStock() {
   const generation=stateGeneration,request=viewRequest;
   try {
     const check=await getData("revision");
@@ -142,7 +159,7 @@ async function syncStock() {
     if (generation!==stateGeneration || request!==viewRequest) return;
     if (error.status===401) expireSession();
     else {updateNetwork(false);if(route==="purchase") billStatus("failed");}
-  } finally { syncing=false; }
+  }
 }
 
 let syncTimer,lastActivity=Date.now();
