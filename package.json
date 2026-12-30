@@ -5,7 +5,7 @@
   "description": "Aplikasi web responsif untuk cek stok gudang cafe berdasarkan `prd.md`.",
   "main": "server.js",
   "scripts": {
-    "test": "node test/security.test.js && node test/upgrade.js && node test/users.test.js && node test/p0.js",
+    "test": "node test/security.test.js && node test/save-retry.js && node test/upgrade.js && node test/users.test.js && node test/p0.js",
     "test:ui": "node test/p0.js --ui && node test/audit.js",
     "test:load": "node test/p0.js --load",
     "verify": "npm test && node test/p0.js --integration && npm run test:ui && npm run test:load",

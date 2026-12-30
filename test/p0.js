@@ -267,6 +267,17 @@ async function run(){
         "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10000) INSERT INTO purchase_records(id,outlet_location_id,user_id,date,note,type,created_at) SELECT printf('load-%05d',n),5,1,'2026-04-05','Contoh','PURCHASE','2026-04-05T04:00:00.000Z' FROM seq",
         "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit,unit_price,subtotal) SELECT id,1,2,'tray',4000,8000 FROM purchase_records WHERE id LIKE 'load-%'"
       ],"write");
+      const timings=[[],[]];
+      for(let i=0;i<7;i++){
+        const pair=[];
+        for(const k of (i%2?[1,0]:[0,1])){
+          const start=performance.now();
+          pair[k]=await api(admin,k?"stocks?prices=skip":"stocks");
+          timings[k].push(performance.now()-start);
+        }
+        assert.deepEqual(pair[1],{...pair[0],prices:{}});
+      }
+      console.log("Stocks full / cached prices median ms",timings.map(t=>t.sort((a,b)=>a-b)[3].toFixed(1)));
       const query="purchases?mode=dashboard&date=2026-04-05&month=2026-04&period=month&page=";
       const t=performance.now();
       const report=await api(admin,query+1);
