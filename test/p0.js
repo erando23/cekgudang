@@ -218,6 +218,24 @@ async function run(){
         assert.ok(summary.todayInbound>=size-100);
       }
       console.log("Dashboard with date bounds ms",dayTimes);
+      for(const [id,begin,until] of [
+        [1,bounds.get("start"),bounds.get("end")],
+        [b.id,bounds.get("start"),bounds.get("end")],
+        [1,"2000-01-01T00:00:00.000Z","2001-01-01T00:00:00.000Z"],
+        [1,"2090-01-01T00:00:00.000Z","2091-01-01T00:00:00.000Z"]
+      ]){
+        const path="history?"+new URLSearchParams({productId:id,start:begin,end:until});
+        const t=performance.now();
+        const cold=await api(admin,path);
+        const elapsed=performance.now()-t;
+        const expected=(await fixture.execute({sql:"SELECT count(*) n FROM transaction_items i JOIN transactions t ON t.id=i.transaction_id WHERE i.product_id=? AND t.created_at>=? AND t.created_at<?",args:[id,begin,until]})).rows[0].n;
+        assert.equal(cold.pageCount,Math.max(1,Math.ceil(expected/9)));
+        assert.equal(cold.transactionItems.length,Math.min(9,expected));
+        const warm=await api(staff,path);
+        assert.equal(warm.pageCount,cold.pageCount);
+        assert.deepEqual(warm.transactionItems,cold.transactionItems);
+        if(expected>100) console.log("Filtered history cold ms",elapsed.toFixed(1));
+      }
       const firstPage=await api(staff,"history?page=1");
       const rareStart=performance.now();
       const rare=await api(staff,"history?productId="+b.id);
@@ -268,6 +286,12 @@ async function run(){
       assert.equal((await api(admin,query+999999)).purchaseRecords.length,1);
       assert.equal((await api(finance,query+1)).billing.total,0);
       assert.equal((await api(admin,query+"1&q=load-00001")).billing.total,1);
+      for (const label of ["users","locations"]) {
+        const name=(await fixture.execute("SELECT name FROM "+label+" WHERE id="+(label==="users"?1:5))).rows[0].name;
+        const filter=query+"1&listOnly=1&q="+encodeURIComponent(name);
+        assert.equal((await api(admin,filter)).billing.total,10000);
+        assert.equal((await api(finance,filter)).billing.total,0);
+      }
       for (const [term,total] of [["Contoh",10000],["absen",0]]) {
         const times=[];
         for(let i=0;i<5;i++){
@@ -275,6 +299,7 @@ async function run(){
           const result=await api(admin,query+"2&listOnly=1&q="+term);
           times.push(performance.now()-start);
           assert.equal(result.billing.total,total);
+          assert.equal(result.billing.page,total?2:1);
           assert.equal(result.purchaseRecords.length,total?9:0);
           assert.equal(result.analytics,undefined);
           if(total) assert.deepEqual(result.purchaseRecords,(await api(admin,query+2+"&listOnly=1")).purchaseRecords);

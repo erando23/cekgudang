@@ -27,6 +27,25 @@ await page.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.
 await page.context().addCookies([{url,name:cookie.split("=")[0],value:cookie.split("=")[1]}]);
 await page.goto(url);await page.waitForSelector(".daily");
 const ev=(...args)=>page.evaluate(...args);
+await ev(()=>setRoute("outbound"));
+const quantity=page.locator("#outbound-add [name=quantity]");
+await page.locator("#outbound-add [name=productSearch]").fill(await ev(()=>productSearchLabel(productById(1))));
+const minus=page.getByRole("button",{name:"Kurangi jumlah"});
+const plus=page.getByRole("button",{name:"Tambah jumlah"});
+for(const width of [320,390,1280]){
+  await page.setViewportSize({width,height:800});
+  const [l,n,r,info]=await Promise.all([minus,quantity,plus,page.locator("#outbound-stock")].map(el=>el.boundingBox()));
+  assert.ok(l.x<n.x && n.x<r.x && Math.abs(l.y-r.y)<1 && info.y>=r.y+r.height);
+  assert.ok(await minus.isDisabled());
+  await plus.click();
+  assert.equal(await quantity.inputValue(),"2");
+  await minus.click();
+  assert.equal(await quantity.inputValue(),"1");
+}
+await quantity.fill("24");
+assert.ok(await plus.isDisabled());
+await quantity.fill("1");
+await ev(()=>setRoute("dashboard"));
 
 const p=(await api("stocks")).products[0];
 const person=(await api("stocks")).users.find(u=>u.id===3);
@@ -75,11 +94,25 @@ const cmd=async(operation,fields)=>({userId:1,operation,revision:(await api("rev
 await api("transactions",await cmd("transactions",{transaction:{id:crypto.randomUUID(),type:"INBOUND",sourceLocationId:1},items:[{productId:1,quantity:1,locationId:1}]}));
 await ev(()=>syncStock());
 assert.equal(await ev(()=>state.dashboard.todayInbound),1);
+await ev(()=>setRoute("outbound"));
+await page.locator("#outbound-add [name=productSearch]").fill(await ev(()=>productSearchLabel(productById(1))));
+await page.locator("#outbound-add [type=submit]").click();
+assert.match(await page.locator(".cart-row").innerText(),/1 tray/);
 await api("products/1",await cmd("product-update",{base:{...merged,name:"Telur Lain",stock:25},product:{...merged,unit:"pcs",name:"Telur Lain"},factor:30,reason:"1 tray berisi 30 pcs"}),"PATCH");
 const line=(await api("history?productId=1")).transactionItems[0];
 assert.deepEqual([line.productName,line.historicalUnit],["Telur Lain","tray"]);
+await db.execute({sql:"UPDATE line_snapshots SET unit=NULL WHERE line_id=?",args:[line.id]});
+const legacy=(await api("history?productId=1")).transactionItems[0];
+assert.equal(legacy.priorUnit,"tray");
+assert.equal(await ev(item=>historicalProduct(item).unit,legacy),"tray (sebelum konversi)");
+await db.execute({sql:"UPDATE line_snapshots SET unit='tray' WHERE line_id=?",args:[line.id]});
 await ev(()=>showHistory(1,"item","1","today",""));
 assert.equal(await ev(()=>totalStock(1)),750);
+assert.equal(await ev(()=>historicalProduct({productId:1}).unit),"pcs (master saat ini)");
+await ev(()=>setRoute("outbound"));
+assert.match(await page.locator(".cart-row").innerText(),/1 tray/);
+assert.match(await ev(()=>cartIssue(route)),/Satuan barang berubah/);
+await page.locator("[data-remove-cart=outbound]").click();
 await ev(()=>setRoute("master"));
 page.on("dialog",d=>d.accept());
 async function enterStock(task,values){

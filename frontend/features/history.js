@@ -292,6 +292,8 @@ function bindHistory() {
 function historyLabel(p){return productSearchLabel(p)+(p.active?"":" · Arsip")}
 function historicalProduct(item){
   const product=productById(item.productId);
-  return {name:item.productName||product?.name||"Barang lama",
-    unit:item.historicalUnit||"(satuan lama tidak tercatat)"};
+  const unit=item.historicalUnit?.trim() ||
+    (item.priorUnit?.trim() ? item.priorUnit.trim()+" (sebelum konversi)" :
+     product?.unit?.trim() ? product.unit.trim()+" (master saat ini)" : "—");
+  return {name:item.productName||product?.name||"Barang lama",locationId:product?.locationId,unit};
 }

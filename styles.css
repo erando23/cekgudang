@@ -105,3 +105,5 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after {scroll-behavior:auto!important;animation:none!important;transition:none!important}
 }
+#outbound-stock:empty { display:none }
+#outbound-add .quantity-control button:disabled { opacity:.5; cursor:not-allowed }

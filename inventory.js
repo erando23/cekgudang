@@ -2,6 +2,8 @@ const revisionSQL = "SELECT value FROM app_meta WHERE key='state_revision'";
 const productsSQL = "SELECT id,name,unit,min_stock AS minStock,location_id AS locationId,active FROM products";
 const stockSQL = "SELECT product_id AS productId,location_id AS locationId,quantity FROM product_stocks";
 const locationsSQL = "SELECT id,name,type FROM locations ORDER BY id";
+// Use the same predicate for the partial index and the historical-unit lookup.
+const conversionSQL = "operation='product-update' AND CASE WHEN json_valid(details) THEN json_extract(details,'$.factor') END IS NOT NULL";
 
 const indexStatements = [
     "CREATE TABLE IF NOT EXISTS bill_names (line_id INTEGER PRIMARY KEY REFERENCES purchase_items(id) ON DELETE CASCADE, name TEXT NOT NULL)",
@@ -9,6 +11,7 @@ const indexStatements = [
     "CREATE TABLE IF NOT EXISTS line_snapshots (line_id INTEGER PRIMARY KEY REFERENCES transaction_items(id) ON DELETE CASCADE, product_name TEXT, unit TEXT, location_name TEXT)",
     "CREATE TABLE IF NOT EXISTS stock_reasons (transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, reason TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS product_events (id INTEGER PRIMARY KEY,actor INTEGER,product_id INTEGER,operation TEXT,details TEXT,created_at TEXT)",
+    "CREATE INDEX IF NOT EXISTS unit_conversions ON product_events(product_id,created_at,id) WHERE "+conversionSQL,
     "CREATE INDEX IF NOT EXISTS bills_period ON purchase_records(date,created_at,id)",
     "CREATE INDEX IF NOT EXISTS bills_user_period ON purchase_records(user_id,date,created_at,id)",
     "CREATE INDEX IF NOT EXISTS bills_recent ON purchase_records(created_at,id)",
@@ -54,7 +57,7 @@ async function upgradeExisting(db) {
     if (!before.admins || before.revision == null) throw Error("Database produksi belum siap.");
     await require("./users").addAccountSchema(tx);
     await tx.execute("CREATE TABLE IF NOT EXISTS receipts (actor INTEGER NOT NULL, token TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(actor, token))");
-    for (const sql of indexStatements) await tx.execute(sql);
+    await tx.batch(indexStatements);
     const after = await snapshot();
     if (JSON.stringify(before)!==JSON.stringify(after)) throw Error("Verifikasi migrasi gagal.");
     await tx.commit();
@@ -108,8 +111,9 @@ async function purchases(db,user) {
 
 // Reuse exact totals only when the read transaction sees the same revision.
 const historyTotals=new WeakMap();
-function countQuery(db,from,args,rolling=false){
-  const sql="SELECT count(*) n"+from;
+function countQuery(db,from,args,rolling=false,alternate=null){
+  const sql=alternate?.sql || "SELECT count(*) n"+from;
+  const bindings=alternate?.args || args;
   const key=JSON.stringify([sql,rolling?[args[0],null,...args.slice(2)]:args]);
   const cached=historyTotals.get(db)?.get(key);
   const cutoff=rolling?args[1]:null;
@@ -117,8 +121,25 @@ function countQuery(db,from,args,rolling=false){
   const guard=rolling?" AND NOT EXISTS(SELECT 1 FROM transactions WHERE created_at>=? AND created_at<?)":"";
   return {key,cutoff,query:cached && (!rolling || cached.cutoff<=cutoff) ? {
     sql:"SELECT CASE WHEN ("+revisionSQL+")=?"+guard+" THEN ? ELSE ("+sql+") END n",
-    args:[cached.revision,...(rolling?[cached.cutoff,cutoff]:[]),cached.n,...args]
-  } : {sql,args}};
+    args:[cached.revision,...(rolling?[cached.cutoff,cutoff]:[]),cached.n,...bindings]
+  } : {sql,args:bindings}};
+}
+
+// For a broad date range count the covering product index and subtract the
+// small tails. Never scan both tails just to decide which plan to use.
+function datedProductCount(product,start,end,sliced,from){
+  const outside=op=>"SELECT 1 FROM transactions WHERE created_at"+op+"? LIMIT 1 OFFSET 128";
+  const tail=op=>"SELECT count(*)"+sliced.replace("t.created_at>=? AND t.created_at<?","t.created_at"+op+"?");
+  return {
+    sql:`SELECT CASE
+      WHEN NOT EXISTS(SELECT 1 FROM transaction_items WHERE product_id=? LIMIT 1 OFFSET 256)
+        THEN (SELECT count(*) ${from})
+      WHEN EXISTS(${outside("<")}) OR EXISTS(${outside(">=")})
+        THEN (SELECT count(*) ${sliced})
+      ELSE (SELECT count(*) FROM transaction_items WHERE product_id=?)
+        - (${tail("<")}) - (${tail(">=")}) END n`,
+    args:[product,product,start,end,start,end,product,start,end,product,product,start,product,end]
+  };
 }
 
 // Limit by transaction before joining its lines, so multi-location records stay together.
@@ -170,7 +191,9 @@ async function history(db,params,dashboard=false) {
   }
   const totalsToRead=dashboard
     ? ["INBOUND","OUTBOUND"].map(type=>countQuery(db," FROM transactions WHERE type=?",[type]))
-    : [countQuery(db,countFrom,args,Boolean(product && params.get("period")==="month"))];
+    : [countQuery(db,countFrom,args,Boolean(product && params.get("period")==="month"),
+        product && bounded && !kind && params.get("period")!=="month"
+          ? datedProductCount(product,start,end,sliced,from) : null)];
   if(dashboard && bounded) {
     for(const type of ["INBOUND","OUTBOUND"])
       totalsToRead.push(countQuery(db," FROM transactions WHERE type=? AND created_at>=? AND created_at<?",[type,start,end]));
@@ -185,7 +208,12 @@ async function history(db,params,dashboard=false) {
       ? pair(first,second)
       : first.query,
     {sql:"WITH selected AS MATERIALIZED ("+selection+") SELECT t.id,t.type,t.user_id userId,t.source_location_id sourceLocationId,"+
-      "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity,h.product_name productName,h.unit historicalUnit,h.location_name historicalLocation,sr.reason "+
+      "t.dest_location_id destLocationId,t.created_at createdAt,i.id itemId,i.product_id productId,i.location_id locationId,i.quantity,h.product_name productName,h.unit historicalUnit,h.location_name historicalLocation,sr.reason,"+
+      `CASE WHEN nullif(trim(h.unit),'') IS NULL THEN (
+        SELECT json_extract(e.details,'$.before.unit') FROM product_events e
+        WHERE e.product_id=i.product_id AND e.created_at>=t.created_at AND ${conversionSQL}
+        ORDER BY e.created_at,e.id LIMIT 1
+      ) END priorUnit `+
       "FROM selected s CROSS JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
       (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:pageArgs},
     ...(dashboard && bounded ? [pair(dayIn,dayOut)] : [])
@@ -206,9 +234,9 @@ async function history(db,params,dashboard=false) {
   }
   const counts=Object.fromEntries(count.rows.map(r=>[r.type,r.n]));
   const transactions=new Map(),transactionItems=[];
-  for(const {itemId,productId,locationId,quantity,productName,historicalUnit,historicalLocation,...tx} of rows.rows){
+  for(const {itemId,productId,locationId,quantity,productName,historicalUnit,historicalLocation,priorUnit,...tx} of rows.rows){
     transactions.set(tx.id,tx);
-    if(itemId!=null) transactionItems.push({id:itemId,transactionId:tx.id,productId,locationId,quantity,productName,historicalUnit,historicalLocation});
+    if(itemId!=null) transactionItems.push({id:itemId,transactionId:tx.id,productId,locationId,quantity,productName,historicalUnit,historicalLocation,...(priorUnit?{priorUnit}:{})});
   }
   const inboundCount=counts.INBOUND||0,outboundCount=counts.OUTBOUND||0;
   const dayCounts=Object.fromEntries((daily?.rows||[]).map(r=>[r.type,r.n]));

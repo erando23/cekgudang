@@ -352,7 +352,7 @@ function renderCart(cart, type) {
                 <div class="cart-row">
                   <div>
                     <strong>${escapeAttribute(product.name)}</strong>
-                    <div class="muted">${item.quantity} ${escapeAttribute(product.unit)}${item.destId ? ` ke ${escapeAttribute(locationById(item.destId)?.name || "-")}` : ""}</div>
+                    <div class="muted">${item.quantity} ${escapeAttribute(item.unit || product.unit)}${item.destId ? ` ke ${escapeAttribute(locationById(item.destId)?.name || "-")}` : ""}</div>
                   </div>
                   <button class="btn small danger" data-remove-cart="${type}" data-index="${cart.indexOf(item)}">Hapus</button>
                 </div>

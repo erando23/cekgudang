@@ -23,10 +23,10 @@ async function report(db,user,params) {
     if(outlet){where+=" AND r.outlet_location_id=?";args.push(outlet)}
     if(q){
       where+=` AND (instr(lower(r.id||' '||coalesce(r.note,'')),lower(?)) OR
+        r.user_id IN (SELECT id FROM users WHERE instr(lower(name),lower(?))) OR
+        r.outlet_location_id IN (SELECT id FROM locations WHERE instr(lower(name),lower(?))) OR
         EXISTS(SELECT 1 FROM purchase_items i LEFT JOIN bill_names b ON b.line_id=i.id LEFT JOIN products p ON p.id=i.product_id
-          WHERE i.purchase_id=r.id AND instr(lower(coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama')),lower(?))) OR
-        EXISTS(SELECT 1 FROM users u WHERE u.id=r.user_id AND instr(lower(u.name),lower(?))) OR
-        EXISTS(SELECT 1 FROM locations l WHERE l.id=r.outlet_location_id AND instr(lower(l.name),lower(?))))`;
+          WHERE i.purchase_id=r.id AND instr(lower(coalesce(i.free_name,b.name,p.name || ' (nama saat ini)', 'Barang lama')),lower(?))))`;
       args.push(q,q,q,q);
     }
   }
@@ -64,8 +64,8 @@ async function report(db,user,params) {
   if(search) results.splice(2,0,{rows:results[1].rows.filter(row=>row.id!=null).map(({n,...bill})=>bill)});
   const [v,count,records,d,m,trend,top]=results;
   const total=count.rows[0].n,pages=Math.max(1,Math.ceil(total/9));
-  if(page>pages){params.set("page",pages);return report(db,user,params)}
+  if(total && page>pages){params.set("page",pages);return report(db,user,params)}
   return {revision:v.rows[0].value,purchaseRecords:records.rows,purchaseItems:[],
-    billing:{total,page,pages},...(d?{analytics:{day:d.rows,month:m.rows,trend:trend?.rows||[],top:top?.rows||[]}}:{})};
+    billing:{total,page:Math.min(page,pages),pages},...(d?{analytics:{day:d.rows,month:m.rows,trend:trend?.rows||[],top:top?.rows||[]}}:{})};
 }
 module.exports=report;

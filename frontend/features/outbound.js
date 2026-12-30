@@ -30,7 +30,8 @@ function renderOutbound() {
             </div>
             <div class="field">
               <label>Jumlah</label>
-              <input name="quantity" type="number" min="1" value="1" required />
+              <input name="quantity" type="number" min="1" value="1" required aria-describedby="outbound-stock" />
+              <output id="outbound-stock" aria-live="polite"></output>
             </div>
           </div>
           <button class="btn" type="submit">Tambah ke Daftar</button>
@@ -53,7 +54,11 @@ function validateOutbound() {
   if (!form) return;
   const id=Number(form.productId.value);
   const left=Math.max(0,available(id,Number(form.sourceId.value)));
-  const invalid=id && Number(form.quantity.value)>left;
+  const amount=form.quantity.valueAsNumber;
+  const invalid=id && amount>left;
+  const control=form.quantity.closest(".quantity-control");
+  control.firstElementChild.disabled=amount<=1;
+  control.lastElementChild.disabled=Boolean(id && (left===0 || amount>=left));
   form.quantity.setCustomValidity(invalid ? "Stok tidak cukup." : "");
   form.querySelector("output").textContent=id ?
     (invalid ? "Stok tidak cukup. " : "")+"Sisa setelah keranjang "+left+" "+productById(id).unit : "";
@@ -62,7 +67,6 @@ function validateOutbound() {
 
 function bindOutbound() {
   const formElement = document.getElementById("outbound-add");
-  formElement.quantity.after(document.createElement("output"));
   bindProductSearch(formElement, "sourceId");
   formElement.sourceId.addEventListener("change", () =>
     updateProductSelectForLocation(formElement, "sourceId"),
