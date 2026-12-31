@@ -239,6 +239,13 @@ function openMassOpname() {
   }
   const poll=setInterval(syncChecks,3000);
   dialog.addEventListener("close",()=>clearInterval(poll),{once:true});
+  function hideLockedReport() {
+    if(!current || !["done","cancelled"].includes(current.status) ||
+        !current.locations.some(l=>state.blindLocationIds?.includes(l.id))) return;
+    body.innerHTML="<p>Laporan sementara tidak tersedia selama opname gudang berlangsung.</p>";
+    current=null;
+  }
+  dialog.addEventListener("warehouse-lock",hideLockedReport);
   async function load(id) {
     message("Memuat…");
     const data=await getData("opname");
@@ -253,6 +260,7 @@ function openMassOpname() {
         <span class="badge">${opnameLabels[s.status]}</span> <strong>${escapeAttribute(s.name)}</strong>
         <small>${escapeAttribute(s.id)} · ${formatShortDate(s.createdAt)} · ${escapeAttribute(s.locations.map(l=>l.name).join(", "))}</small>
       </button>`).join("")||"<p>Belum ada sesi opname.</p>"}`;
+    hideLockedReport();
     const create=body.querySelector("[data-op=create]");
     if(create) create.onclick=()=>{body.innerHTML=opnameCreate(data);};
     progress();

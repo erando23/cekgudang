@@ -19,6 +19,7 @@ async function readView(path,apply,retry=true,listOnly=false) {
     if (snapshot.revision!==state.revision) markReviews();
     state=migrateState(snapshot);
     apply(data);
+    if(lockSnapshot && data.revision<lockSnapshot.revision) maskLockedStock(state,lockSnapshot.ids);
     if(listOnly && route==="purchase" && document.querySelector("#purchase-record-filter-form")) {
       updateBills();
       document.querySelector(".stock-time span").textContent=syncLabel();

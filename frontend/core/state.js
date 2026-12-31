@@ -121,6 +121,7 @@ const seedState = {
 
 
 
+let lockSnapshot=null;
 let state = loadState();
 let session = loadSession();
 let sessionExpiryTimer = null;
@@ -237,6 +238,7 @@ function migrateState(savedState) {
     };
   });
   if (!API_BASE) localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+  if (lockSnapshot && savedState.revision<lockSnapshot.revision) maskLockedStock(savedState,lockSnapshot.ids);
   return savedState;
 }
 

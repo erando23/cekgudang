@@ -36,6 +36,7 @@ async function hydrateStateFromBackend() {
     state = migrateState(snapshot);
     saveSession(viewer);
     isHydrating = false;
+    watchOpnameLocks();
     const draft = suspendedDraft;
     suspendedDraft = null;
     if (draft && draft.userId === viewer.userId && draft.role === userRole()) {
@@ -96,6 +97,7 @@ function scheduleSessionExpiry() {
 }
 
 function saveSession(nextSession) {
+  stopLockWatch();
   if (!nextSession) {
     suspendedDraft = null;
     stateGeneration++;

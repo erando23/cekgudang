@@ -68,7 +68,35 @@ async function run() {
   await move([1]); // Snapshot at start, not when planning.
   const product = {name:"Stok nol",unit:"pcs",minStock:0,locationId:1};
   await write("products","product-create",{product});
-  await action(admin,draft,"start");
+  // A separate notification instance only sees commits through the shared SQLite file.
+  const replica=require("@libsql/client").createClient({url:process.env.TURSO_DATABASE_URL});
+  const events=require("../backend/lock-events")(replica);
+  const listener=require("node:http").createServer((req,res)=>events.subscribe(res));
+  await new Promise(resolve=>listener.listen(0,"127.0.0.1",resolve));
+  try {
+    const stream=await fetch("http://127.0.0.1:"+listener.address().port,{signal:AbortSignal.timeout(6000)});
+    const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer="";
+    async function nextLocks(){
+      while(!buffer.includes("data: ") || !buffer.trimEnd().endsWith("}")){
+        const chunk=await reader.read();
+        assert.ok(!chunk.done);
+        buffer+=chunk.value;
+      }
+      const data=JSON.parse(buffer.split("data: ").at(-1));
+      buffer="";
+      assert.deepEqual(Object.keys(data).sort(),["ids","revision"]);
+      return data.ids;
+    }
+    assert.deepEqual(await nextLocks(),[]);
+    await action(admin,draft,"start");
+    assert.deepEqual(await nextLocks(),[1]);
+    await reader.cancel();
+  } finally {
+    listener.closeAllConnections();
+    listener.close();
+    replica.close();
+  }
   const active = await session();
   assert.equal(active.status,"active");
   const sorted = [...active.items].sort((a,b)=>a.id-b.id);

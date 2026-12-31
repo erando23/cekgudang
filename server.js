@@ -93,6 +93,7 @@ const publicFiles = new Map([
   ["/template-nota-belanja.csv", "template-nota-belanja.csv"],
 ]);
 
+const lockEvents=require("./backend/lock-events")(db);
 const {hashPassword,verifyPassword,createSessionToken,readSessionToken,setSessionCookie,clearSessionCookie,authenticatedUser,loginRateLimit,recordLoginFailure,requestSession} = require("./backend/authentication")({db,crypto,SESSION_SECRET,SESSION_COOKIE,SESSION_TTL_MS,IS_PRODUCTION,LOGIN_WINDOW_MS,LOGIN_MAX_ATTEMPTS,loginAttempts});
 
 function ensureDataDir() {
@@ -629,12 +630,22 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (pathname==="/api/opname-locks" && request.method==="GET") {
+    const {user,session}=authentication;
+    if (user.role==="ADMIN") return response.writeHead(204).end();
+    if (request.headers.accept==="text/event-stream") return lockEvents.subscribe(response);
+    return sendJson(response,200,{...await lockEvents.snapshot(),viewer:{userId:user.id,loggedInAt:session.loggedInAt}});
+  }
   if (pathname === "/api/opname") {
     response.setHeader("Cache-Control","no-store");
     const opname=require("./backend/opname");
     try {
-      if (request.method==="POST") return sendJson(response,200,
-        await opname.write(db,authentication,JSON.parse(await readRequestBody(request)),productChanges));
+      if (request.method==="POST") {
+        const input=JSON.parse(await readRequestBody(request));
+        const result=await opname.write(db,authentication,input,productChanges);
+        if (["start","approve","cancel"].includes(input.action)) await lockEvents.publish();
+        return sendJson(response,200,result);
+      }
       if (request.method!=="GET") return sendJson(response,405,{error:"Metode tidak tersedia."});
       const params=new URL(request.url,"http://localhost").searchParams;
       if (params.has("progress")) return sendJson(response,200,

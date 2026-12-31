@@ -200,3 +200,84 @@ document.addEventListener("visibilitychange",()=>{
   if(!document.hidden){lastActivity=Date.now();syncStock()}
   scheduleSync();
 });
+let lockStream,lockRetry;
+function stopLockWatch() {
+  lockStream?.close();
+  lockStream=null;
+  lockSnapshot=null;
+  clearTimeout(lockRetry);
+}
+
+// Remove balances immediately, even when a draft or a modal blocks normal refresh.
+// Keep the old stock revision until a full, consistent snapshot has arrived.
+function maskLockedStock(snapshot,ids) {
+  const hidden=new Set([...(snapshot.blindLocationIds||[]),...ids]);
+  snapshot.blindLocationIds=[...hidden];
+  snapshot.productStocks=snapshot.productStocks.filter(row=>!hidden.has(row.locationId));
+  for(const data of [snapshot,snapshot.dashboard,snapshot.detailHistory]){
+    if(!data?.transactionItems) continue;
+    data.transactionItems=data.transactionItems.filter(item=>!hidden.has(item.locationId));
+    const visible=new Set(data.transactionItems.map(item=>item.transactionId));
+    data.transactions=data.transactions.filter(tx=>visible.has(tx.id));
+  }
+}
+
+function receiveLocks(data) {
+  if(data.revision<state.revision || data.revision<lockSnapshot?.revision) return;
+  lockSnapshot=data;
+  const previous=state.blindLocationIds||[];
+  if(data.ids.some(id=>!previous.includes(id))){
+    maskLockedStock(state,data.ids);
+    if(productDetailId && data.ids.includes(productById(productDetailId)?.locationId)){
+      const detail=document.querySelector(".product-dialog:not(.editor)[open]");
+      detail?.close();
+      detail?.remove();
+      productDetailId=null;
+      delete state.detailHistory;
+    }
+    document.querySelector("#mass-opname")?.dispatchEvent(new Event("warehouse-lock"));
+    if(route==="history") renderKeepingInput();
+    else if(route==="purchase"){
+      const notice=document.querySelector("[data-blind-locations]");
+      if(notice) notice.hidden=false;
+    } else applyStock(state);
+  }
+  // Never reveal a previously hidden balance from memory on unlock.
+  if(previous.some(id=>!data.ids.includes(id))) syncStock();
+}
+
+function watchOpnameLocks() {
+  if(!API_BASE || !session || isAdmin()) return;
+  const generation=stateGeneration;
+  const active=()=>generation===stateGeneration && session && !isAdmin();
+  let lastMessage=0;
+  function retryAfter(ms){
+    clearTimeout(lockRetry);
+    lockRetry=setTimeout(fallback,ms);
+  }
+  async function fallback(){
+    const started=Date.now();
+    if(!active()) return;
+    try {
+      const data=await getData("opname-locks");
+      if(active() && data.viewer.userId===session.userId) receiveLocks(data);
+    } catch(error) {
+      if(active() && error.status===401) return expireSession();
+    }
+    if(active() && lastMessage<started) retryAfter(1500);
+  }
+  if(!window.EventSource) return fallback();
+  const stream=lockStream=new EventSource(API_BASE+"/opname-locks");
+  retryAfter(1800);
+  stream.onmessage=event=>{
+    if(!active() || stream!==lockStream) return;
+    lastMessage=Date.now();
+    retryAfter(8000);
+    receiveLocks(JSON.parse(event.data));
+  };
+  stream.onerror=()=>{
+    if(!active() || stream!==lockStream) return;
+    if(lastMessage) retryAfter(800);
+    lastMessage=0;
+  };
+}
