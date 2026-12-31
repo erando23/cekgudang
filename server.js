@@ -697,7 +697,7 @@ async function handleApi(request, response, pathname) {
     }
     if (pathname==="/api/dashboard" || pathname==="/api/history") {
       const params=new URL(request.url,"http://localhost").searchParams;
-      const data=await inventory.history(db,params,pathname==="/api/dashboard");
+      const data=await inventory.history(db,params,pathname==="/api/dashboard",user);
       return data ? sendJson(response,200,{...data,viewer}) : sendJson(response,400,{error:"Halaman tidak valid."});
     }
     if (pathname==="/api/purchases") {

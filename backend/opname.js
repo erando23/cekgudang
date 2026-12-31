@@ -17,28 +17,40 @@ function select(rows,ids) {
   return selected;
 }
 
+// Apply the same visibility rule to lists, direct downloads and checklist polling.
+function visibility(user) {
+  if (user.role==="ADMIN") return {sql:"1",args:[]};
+  const staff=user.role==="STAFF";
+  return {sql:`(json_extract(data,'$.status') NOT IN ('done','cancelled') OR NOT EXISTS (
+    SELECT 1 FROM json_each(data,'$.locations') loc JOIN opname_locks l
+      ON json_extract(loc.value,'$.id')=l.location_id
+  ))`+(staff?` AND json_extract(data,'$.status')!='draft'
+    AND EXISTS (SELECT 1 FROM json_each(data,'$.staff') p WHERE json_extract(p.value,'$.id')=?)`:""),
+    args:staff?[user.id]:[]};
+}
+
 async function read(db,{user,session},excel) {
   const admin=user.role==="ADMIN";
+  const visible=visibility(user);
   const [result,staff,locations]=await db.batch([
-    excel?{sql:"SELECT data FROM opname_sessions WHERE id=?",args:[excel]}:
-      "SELECT data FROM opname_sessions ORDER BY rowid DESC",
+    {sql:"SELECT data FROM opname_sessions WHERE "+visible.sql+(excel?" AND id=?":" ORDER BY rowid DESC"),
+      args:excel?[...visible.args,excel]:visible.args},
     ...(admin?[staffSQL,locationsSQL]:[])
   ],"read");
-  const all=result.rows.map(row=>JSON.parse(row.data));
-  const blind=new Set(all.filter(s=>assigned(s,user) && ["active","review","recount"].includes(s.status))
-    .flatMap(s=>s.locations.map(l=>l.id)));
-  const sessions=all.filter(s=>{
-    if (user.role!=="STAFF") return true;
-    if (!assigned(s,user) || s.status==="draft") return false;
-    if (["done","cancelled"].includes(s.status) && s.locations.some(l=>blind.has(l.id))) return false;
+  const sessions=result.rows.map(row=>JSON.parse(row.data));
+  for(const s of sessions){
+    if(admin) continue;
+    if(user.role!=="STAFF"){
+      if(["active","review","recount"].includes(s.status)) s.items=[];
+      continue;
+    }
     const key="staff-"+user.id;
     s.checklists={[key]:s.checklists?.[key]||{}};
     if (s.status!=="done") for (const item of s.items) {
       delete item.stock;
       delete item.previous;
     }
-    return true;
-  });
+  }
   if (excel) {
     check(user.role!=="STAFF" && sessions[0]?.status==="done","Laporan belum tersedia.");
     return report(sessions[0]);
@@ -49,17 +61,10 @@ async function read(db,{user,session},excel) {
 
 async function progress(db,{user,session},id) {
   // Fetch only checklist metadata. Never send inventory or count versions to the poller.
+  const visible=visibility(user);
   const result=await db.execute({sql:`SELECT json_extract(data,'$.status') status,
     json_extract(data,'$.roundVersion') round, json_extract(data,'$.checklists') lists
-    FROM opname_sessions s WHERE s.id=? AND (? != 'STAFF' OR (
-      json_extract(data,'$.status') != 'draft'
-      AND EXISTS (SELECT 1 FROM json_each(s.data,'$.staff') p WHERE json_extract(p.value,'$.id')=?)
-      AND (json_extract(data,'$.status') NOT IN ('done','cancelled') OR NOT EXISTS (
-        SELECT 1 FROM opname_locks l JOIN opname_sessions a ON a.id=l.session_id
-        JOIN json_each(a.data,'$.staff') p JOIN json_each(s.data,'$.locations') loc
-        WHERE json_extract(p.value,'$.id')=? AND json_extract(loc.value,'$.id')=l.location_id
-      ))
-    ))`,args:[id,user.role,user.id,user.id]});
+    FROM opname_sessions WHERE id=? AND ${visible.sql}`,args:[id,...visible.args]});
   const row=result.rows[0];
   check(row);
   const lists=JSON.parse(row.lists||"{}"),key="staff-"+user.id;

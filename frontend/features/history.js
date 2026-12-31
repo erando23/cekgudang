@@ -109,7 +109,7 @@ function renderTransactionCard(trx) {
 function renderItemHistory() {
 
   const selectedProductId = Number(itemHistoryProductId);
-  const selectedProduct = selectedProductId
+  const selectedProduct = selectedProductId && !state.blindLocationIds?.includes(productById(selectedProductId)?.locationId)
     ? productById(selectedProductId)
     : null;
   const rows = state.transactionItems
@@ -239,7 +239,7 @@ function bindHistory() {
     index=-1;
     results.hidden=true;
     const q=search.value.trim().toLowerCase();
-    choices=state.products.filter(p=>historyLabel(p).toLowerCase().includes(q)).slice(0,8);
+    choices=state.products.filter(p=>!state.blindLocationIds?.includes(p.locationId) && historyLabel(p).toLowerCase().includes(q)).slice(0,8);
     hint.textContent=choices.length?"Pilih barang dengan panah dan Enter. Escape untuk batal.":"Tidak ada barang yang cocok. Periksa nama barang.";
     search.setAttribute("aria-expanded",String(!!choices.length));
     search.removeAttribute("aria-activedescendant");

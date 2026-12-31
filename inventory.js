@@ -93,16 +93,15 @@ async function prices(db,user){
 async function stocks(db,user,skipPrices=false) {
   const queries = [revisionSQL,versionSQL,"SELECT id,name,username,role FROM users ORDER BY id",locationsSQL,
     productsSQL+" ORDER BY id",stockSQL+" ORDER BY product_id,location_id"];
+  const restricted=user.role!=="ADMIN";
+  if (restricted) queries.push("SELECT location_id FROM opname_locks");
   if (!skipPrices && user.role!=="STAFF") queries.push(priceSQL(user));
-  if (user.role==="STAFF") queries.push({sql:`SELECT location_id FROM opname_locks l
-    JOIN opname_sessions s ON s.id=l.session_id
-    WHERE EXISTS (SELECT 1 FROM json_each(s.data,'$.staff') WHERE json_extract(value,'$.id')=?)`,args:[user.id??null]});
-  const [rev,domains,users,locations,products,quantities,extra] = await db.batch(queries,"read");
-  const blindLocationIds=user.role==="STAFF"?extra.rows.map(r=>r.location_id):[];
+  const [rev,domains,users,locations,products,quantities,...extra] = await db.batch(queries,"read");
+  const blindLocationIds=restricted?extra.shift().rows.map(r=>r.location_id):[];
   return {versions:versions(domains),revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
     products:products.rows.map(p=>({...p,active:Boolean(p.active)})),blindLocationIds,
     productStocks:quantities.rows.filter(r=>!blindLocationIds.includes(r.locationId)),
-    prices:priceMap(user.role==="STAFF"?undefined:extra)};
+    prices:priceMap(extra[0])};
 }
 
 async function purchases(db,user) {
@@ -150,7 +149,7 @@ function datedProductCount(product,start,end,sliced,from){
 }
 
 // Limit by transaction before joining its lines, so multi-location records stay together.
-async function history(db,params,dashboard=false) {
+async function history(db,params,dashboard=false,user) {
   const page = dashboard ? 1 : Number(params.get("page")||1);
   const product = dashboard ? 0 : Number(params.get("productId")||0);
   if (!Number.isSafeInteger(page)||page<1||page>10000000||!Number.isSafeInteger(product)||product<0) return null;
@@ -222,7 +221,9 @@ async function history(db,params,dashboard=false) {
         ORDER BY e.created_at,e.id LIMIT 1
       ) END priorUnit `+
       "FROM selected s CROSS JOIN transactions t ON t.id=s.id LEFT JOIN transaction_items i ON "+
-      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id ORDER BY t.created_at,t.id,i.id",args:pageArgs},
+      (product?"i.id=s.lineId":"i.transaction_id=t.id")+" LEFT JOIN line_snapshots h ON h.line_id=i.id LEFT JOIN stock_reasons sr ON sr.transaction_id=t.id "+
+      (user?.role==="ADMIN"?"":"WHERE i.location_id NOT IN (SELECT location_id FROM opname_locks) ")+
+      "ORDER BY t.created_at,t.id,i.id",args:pageArgs},
     ...(dashboard && bounded ? [pair(dayIn,dayOut)] : [])
   ],"read");
   const totals=historyTotals.get(db) || new Map();
@@ -236,7 +237,7 @@ async function history(db,params,dashboard=false) {
     if (last<page) {
       const corrected=new URLSearchParams(params);
       corrected.set("page",last);
-      return history(db,corrected);
+      return history(db,corrected,false,user);
     }
   }
   const counts=Object.fromEntries(count.rows.map(r=>[r.type,r.n]));

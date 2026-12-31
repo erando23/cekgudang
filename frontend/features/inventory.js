@@ -50,7 +50,7 @@ function activeProducts() {
 }
 
 function renderWarehouse() {
-  const locations = storageLocations();
+  const locations = storageLocations().filter(l=>!state.blindLocationIds?.includes(l.id));
   const totalUnits = state.productStocks.reduce((sum, stock) => sum + Number(stock.quantity), 0) || 1;
   return `
     <div class="page-head compact-head motion-fade">
@@ -172,7 +172,7 @@ function renderMaster() {
 
 function renderProductDetailModal(productId) {
   const product = productById(productId);
-  if (!product) return "";
+  if (!product || state.blindLocationIds?.includes(product.locationId)) return "";
   const location = productLocation(product.id);
   const quantity = stockFor(product.id, product.locationId);
   const low = quantity <= Number(product.minStock);

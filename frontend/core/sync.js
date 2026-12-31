@@ -91,6 +91,24 @@ function canSync() {
     !document.querySelector(".suggestions button:focus,dialog[open],.modal-backdrop,details.import-tools[open],[data-refresh-stock]:disabled");
 }
 async function syncStock() {
+  // A read-only product dialog can stay open while another account locks its warehouse.
+  const detail=document.querySelector(".product-dialog:not(.editor)[open]");
+  if(detail && session && !document.hidden && !isAdmin() && productDetailId){
+    const generation=stateGeneration;
+    try {
+      const check=await getData("revision");
+      if(generation!==stateGeneration || !detail.isConnected || check.revision===state.revision) return;
+      const stocks=await getData("stocks?prices=skip");
+      if(generation!==stateGeneration || !detail.isConnected || !detail.open) return;
+      if(!stocks.blindLocationIds.includes(productById(productDetailId)?.locationId)) return;
+      detail.close();
+      detail.remove();
+      productDetailId=null;
+    } catch(error) {
+      if(generation===stateGeneration && error.status===401) expireSession();
+      return;
+    }
+  }
   if (!canSync()) return;
   if (syncing) {
     // The in-flight revision may precede a newer commit. Coalesce callers

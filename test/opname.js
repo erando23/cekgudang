@@ -87,6 +87,25 @@ async function run() {
   assert.deepEqual(Object.keys(own.checklists),["staff-3"]);
   assert.ok(!("items" in own) && !("version" in own));
   assert.equal((await progress(admin,active)).checklists.admin[0].checked,true);
+  async function verifyBlind(){
+    for(const actor of [staff,other,finance]){
+      for(const path of ["stocks","stocks?prices=skip","state"]){
+        const data=await api(actor,path);
+        assert.deepEqual(data.blindLocationIds,[1]);
+        assert.ok(data.productStocks.every(r=>r.locationId!==1));
+        assert.ok(data.productStocks.some(r=>r.locationId===2));
+      }
+      for(const path of ["history","history?productId=1","dashboard"]){
+        const data=await api(actor,path);
+        assert.ok(data.transactionItems.every(r=>r.locationId!==1));
+      }
+    }
+    assert.equal((await session(finance)).items.length,0);
+    assert.equal((await session()).items.find(i=>i.id===1).stock,25);
+    assert.ok((await api(admin,"history?productId=1")).transactionItems.length);
+    assert.equal((await sessions(other)).length,0);
+  }
+  await verifyBlind();
   const blind = await session(staff);
   assert.equal(blind.checklists.admin,undefined);
   assert.equal(blind.items.length,4);
@@ -128,6 +147,7 @@ async function run() {
   await action(staff,await session(staff),"submit");
   const review = await session();
   assert.equal(review.status,"review");
+  await verifyBlind();
   await move([1],true);
   await tick(admin,review,4);
   await tick(staff,review,7);
@@ -139,6 +159,7 @@ async function run() {
   assert.ok(recount.items.every(i=>!("previous" in i)));
   await action(staff,active,"save",{items:[items[0]]},true);
   assert.equal(recount.status,"recount");
+  await verifyBlind();
   assert.equal(recount.items.find(row=>row.id===1).physical,null);
   assert.ok(recount.items.every(row=>!("stock" in row)));
   await action(staff,recount,"save",{items:[items[1]]},true);
@@ -183,9 +204,20 @@ async function run() {
   assert.ok(book.worksheets.some(sheet=>sheet.getSheetValues().some(row=>row.includes("Akurasi") && row.includes(0.5))));
   await api(staff,excel,undefined,true);
   await action(admin,next,"start");
+  for(const actor of [staff,other,finance]){
+    assert.equal((await api(actor,"stocks")).productStocks.length,0);
+    assert.equal(await session(actor),undefined);
+    await progress(actor,done,true);
+  }
+  await api(finance,excel,undefined,true);
+  assert.ok((await api(admin,excel)).byteLength>0);
   await move([1],true);
   await move([4],true);
   await action(admin,await session(admin,"Kedua"),"cancel");
+  for(const actor of [staff,other,finance]){
+    assert.equal((await api(actor,"stocks")).productStocks.length,6);
+  }
+  assert.ok((await api(finance,excel)).byteLength>0);
   await move([1,4]);
   assert.deepEqual(await quantities(),[24,10,13,11,6,0]);
   // Exercise approval across multiple SQL batches and an independent concurrent lock.
@@ -232,6 +264,12 @@ async function run() {
   assert.ok((await quantities()).slice(-500).every(n=>n===1));
   await move([1]);
   await move([4],true);
+  for(const actor of [staff,other,finance]){
+    const data=await api(actor,"stocks");
+    assert.deepEqual(data.blindLocationIds,[2]);
+    assert.ok(data.productStocks.every(r=>r.locationId===1));
+    assert.equal(data.productStocks.length,504);
+  }
   await action(admin,await session(admin,"Gudang 2"),"cancel");
   await move([4]);
   console.log("Opname passed: blind counts, authorization, locks, review, adjustments, Excel, cancellation");

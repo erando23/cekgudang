@@ -249,7 +249,7 @@ function render() {
         </div>
       </aside>
       <main class="content" data-page="${route}">${renderTopbar(user)}
-        <p data-blind-locations ${state.blindLocationIds?.length?"":"hidden"}>Stok gudang yang Anda hitung disembunyikan sementara. Buka Stok → Stok Opname untuk melanjutkan.</p>
+        <p data-blind-locations ${state.blindLocationIds?.length?"":"hidden"}>Selama opname, hanya Admin yang dapat melihat saldo dan rincian pergerakan stok gudang terkait.</p>
         ${isHydrating ? renderSkeletonPage() : renderPage()}</main>
     </div>
   `;

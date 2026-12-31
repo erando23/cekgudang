@@ -5,7 +5,7 @@ function requestKey() {
 async function getData(path) {
   const response = await networkFetch(API_BASE+"/"+path,{cache:"no-store",signal:AbortSignal.timeout(15000)});
   if (response.status===401) throw Object.assign(Error("Sesi berakhir"),{status:401});
-  if (!response.ok) throw Error("Data belum dapat dimuat");
+  if (!response.ok) throw Object.assign(Error("Data belum dapat dimuat"),{status:response.status});
   const data=await response.json();
   if (session && !isHydrating && data.viewer?.loggedInAt!==session.loggedInAt)
     throw Object.assign(Error("Sesi berubah"),{status:401});

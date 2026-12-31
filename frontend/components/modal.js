@@ -1,6 +1,6 @@
 function openProductDetail(id) {
   return readView("history?productId="+id,data=>{
-    productDetailId=id;
+    productDetailId=state.blindLocationIds?.includes(productById(id)?.locationId)?null:id;
     state.detailHistory=data;
   });
 }

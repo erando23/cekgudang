@@ -92,7 +92,7 @@ function opnameDetail(s) {
   const counting=["active","recount"].includes(s.status);
   const edit=counting && userRole()!=="AKUNTAN";
   const review=s.status==="review" && admin;
-  const report=s.status==="done" || (s.status==="review" && !staff);
+  const report=s.status==="done" || review;
   const names=new Map(s.locations.map(l=>[l.id,l.name]));
   const rows=s.items.map(i=>{
     const change=i.physical-i.stock;
@@ -196,7 +196,7 @@ function openMassOpname() {
   let polling=false;
   async function syncChecks() {
     if(!live()) return clearInterval(poll);
-    if(document.hidden || busy || polling || !current || current.status==="cancelled") return;
+    if(document.hidden || busy || polling || !current || (current.status==="cancelled" && isAdmin())) return;
     const target=current,hint=body.querySelector("[data-sync-checks]");
     if(!hint) return;
     polling=true;
@@ -228,6 +228,11 @@ function openMassOpname() {
     } catch(e) {
       if(!live() || current!==target) return;
       if(e.status===401) return expireSession();
+      if(e.status===403 && ["done","cancelled"].includes(target.status)){
+        body.innerHTML="<p>Laporan sementara tidak tersedia selama opname gudang berlangsung.</p>";
+        current=null;
+        return;
+      }
       hint.hidden=false;
       hint.textContent="Progres checklist belum tersinkron. Mencoba kembali…";
     } finally {polling=false}
