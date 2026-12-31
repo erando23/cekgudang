@@ -376,3 +376,50 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
  .content .bill-overview {margin-bottom:0}
  .content[data-page=inbound] [data-refresh-stock] {margin-block:10px}
 }
+
+/* Mobile ledger: group related rows on shared surfaces. */
+@media(max-width:740px){
+ :root:not([data-theme=dark]) {--bg:#f1f5f2;--text:#102e24;--muted:#476157;--border:#dae5df;--primary:#007949;--border-strong:#aec5ba}
+ .login-page .login-panel {border:0;border-radius:24px;box-shadow:0 20px 60px #06493118}
+ .login-page .login-panel .brand {justify-content:center}
+ .login-page .login-panel .cafe-scene {border-bottom:4px solid var(--primary)}
+ .login-page #login-form input:not(:focus) {background:var(--bg);border-color:var(--border-strong)}
+ .content .page-head h1,.content .account-title,.content .topbar-title h1 {letter-spacing:-.035em;line-height:1.25}
+ .content .page-head h1 .page-symbol,.content .account-title .page-symbol {border-radius:50%}
+ .content[data-page] :is(.panel,.transaction-card,.purchase-entry-card),.content .daily [data-slot=card] {border:0;box-shadow:none;border-radius:18px}
+ .content .daily .stock-overview {background:#006442;color:white;border-radius:21px;padding:6px;gap:0;overflow:hidden}
+ .content .daily .stock-overview .stock-metric[data-stock-filter=all],.content .daily .stock-overview .stock-metric[data-today] {background:transparent;color:white;border:0}
+ .content .daily .stock-overview .stock-metric[data-stock-filter=all] {padding:7px 14px;min-height:48px}
+ .content .daily .stock-overview .stock-metric[data-stock-filter]:not([data-stock-filter=all]) {margin:3px;border-radius:13px}
+ .content .daily .stock-overview .stock-metric[data-today] {padding-inline:8px;gap:4px}
+ .content .daily .stock-overview .stock-metric[data-today] svg {display:none}
+ .content .daily .quick-head [data-action] {color:var(--muted);font-size:14px;font-weight:500}
+ .content .daily .quick-links button[data-slot] svg {border:0;background:var(--card)}
+ .content[data-page=master] .data-panel .table-wrap tbody {background:var(--card);border-radius:18px;gap:0}
+ .content[data-page=master] .data-panel .table-wrap tr:has(.product-link) {box-shadow:none;border:0;border-radius:0;margin:0;background:transparent;border-bottom:1px solid var(--border);padding:14px 16px 6px}
+ .content[data-page=master] .table-actions [data-delete-product] {color:var(--muted)}
+ .content .accounts .account-tools button[data-action=create] {background:var(--primary-soft);color:var(--accent-text)}
+ .content .accounts article[data-id] .account-identity .muted {margin-top:4px}
+ .content .transaction-card .transaction-reference summary,.content .transaction-card [data-share-trx] {font-weight:500;color:var(--muted)}
+ .content .transaction-card [data-share-trx] {text-decoration:underline;text-underline-offset:4px}
+ .content:is([data-page=inbound],[data-page=outbound]) .panel:first-child {border:0}
+ .content:is([data-page=inbound],[data-page=outbound]) .panel:first-child .section-title {margin-bottom:16px}
+ .content:is([data-page=inbound],[data-page=outbound]) .panel:has(.btn:disabled) button[data-action^=clear] {color:var(--muted)}
+ .content #outbound-add .form-grid:first-child {border:0;background:var(--bg);padding:12px;border-radius:14px}
+ .content #purchase-add .purchase-header-grid {grid-template-columns:minmax(0,1fr);gap:0}
+ .content #purchase-add .purchase-header-grid > .field {display:grid;grid-template-columns:33% minmax(0,1fr);align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--border)}
+ .content #purchase-add .purchase-header-grid > .field:last-child {border:0}
+ .content #purchase-add .purchase-header-grid .field :is(select,input):not(:focus) {background-color:var(--bg);border-color:transparent}
+ .content[data-page=purchase] .bill-overview summary {color:var(--accent-text);font-weight:600}
+ .content[data-page=purchase] .purchase-mode-tabs {margin-top:8px}
+}
+@media(max-width:360px){
+ .content .daily .stock-overview .stock-metric[data-today] span {font-size:13px}
+ .content #purchase-add .purchase-header-grid > .field {grid-template-columns:29% minmax(0,1fr)}
+}
+@media(max-width:740px){
+ .content .daily .stock-overview .stock-metric[data-today] strong {color:white}
+ .content .daily .stock-overview .stock-metric[data-today]+button {border-left:1px solid #ffffff42}
+ .content #purchase-add .purchase-header-grid .local-date span {background:var(--bg)}
+ .content[data-page] .panel:has(button:disabled) .btn.ghost[data-action^=clear] {color:var(--muted)}
+}
