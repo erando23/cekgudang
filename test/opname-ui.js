@@ -24,12 +24,21 @@ assert.ok((await page.request.post(url+"/api/login",{data:{username:"erando23",p
 await page.goto(url);await page.waitForSelector(".daily");
 page.on("dialog",d=>d.accept());
 await page.evaluate(()=>setRoute("master"));
-const low='[data-action="toggle-low"]';
+async function stockHeader(view){
+  const header=view.locator(".page-head");
+  assert.equal(await view.locator('[data-action="toggle-low"]').count(),0);
+  const button=await header.locator("[data-mass-opname]").boundingBox();
+  const card=await header.boundingBox();
+  assert.ok(button.x+button.width<=card.x+card.width && card.x+card.width-button.x-button.width<32);
+  assert.ok(await header.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert.equal(await view.locator("#master-search-form option[value=low]").evaluate(el=>el.hidden),false);
+}
+await stockHeader(page);
 assert.equal(await page.locator(".global-search").count(),0);
 assert.equal(await page.locator("#master-search-form input").count(),1);
-await page.click(low);
+await page.selectOption("#master-search-form [name=status]","low");
 assert.equal(await page.inputValue("#master-search-form [name=status]"),"low");
-await page.click(low);
+await page.selectOption("#master-search-form [name=status]","all");
 await page.click("[data-mass-opname]");
 await page.click("[data-op=create]");
 await page.fill("#opname-create [name=name]","Opname bulanan");
@@ -52,8 +61,7 @@ await staff.goto(url);
 await staff.waitForSelector(".daily");
 await staff.evaluate(()=>setRoute("master"));
 assert.equal(await staff.locator(".product-link").count(),3);
-assert.ok(await staff.isVisible(low));
-assert.ok(await staff.locator(".stock-shortcuts").evaluate(el=>el.scrollWidth<=el.clientWidth));
+await stockHeader(staff);
 await staff.click("[data-mass-opname]");
 await staff.click("[data-session]");
 await staff.waitForSelector("[name=physical]");
@@ -61,10 +69,23 @@ assert.equal(await staff.locator("#mass-opname").evaluate(el=>el.scrollWidth-el.
 assert.equal(await staff.locator("#mass-opname").getByText(/Sistem|Kurang|Lebih/).count(),0);
 await staff.click(".op-checks summary");
 assert.equal(await staff.locator("[data-task-index]").count(),9);
+const note=page.locator('[data-item="4"] [name=note]');
+await note.fill("Rak A");
+await note.evaluate(el=>el.setSelectionRange(2,2));
+await page.getByText("Draft tersimpan.").waitFor();
 await staff.check("[data-task-index='0']");
 await staff.getByText("Checklist tersimpan.").waitFor();
-await page.click("[data-op=refresh]");
-await page.waitForSelector('[data-list=staff-3] summary span:text("1/9")');
+
+await page.waitForSelector('[data-list=staff-3] summary span:text("1/9")',{timeout:10000});
+const active=(await (await page.request.get(url+"/api/opname")).json()).sessions[0];
+assert.ok((await page.request.post(url+"/api/opname",{data:{
+  userId:1,id:active.id,status:active.status,round:active.roundVersion,
+  action:"checklist",index:1,revision:0,checked:true
+}})).ok());
+await page.waitForSelector('[data-list=admin] summary span:text("2/9")',{timeout:10000});
+assert.ok(await page.isChecked("[data-list=admin] [data-task-index='1']"));
+assert.equal(await note.inputValue(),"Rak A");
+assert.ok(await note.evaluate(el=>document.activeElement===el && el.selectionStart===2));
 assert.ok(await page.isDisabled("[data-list=staff-3] [data-task-index='0']"));
 await page.fill('[data-item="4"] [name=physical]',"0");
 await page.getByText("Draft tersimpan.").waitFor();

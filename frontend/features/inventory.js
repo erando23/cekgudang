@@ -124,10 +124,7 @@ function renderMaster() {
         <button class="btn" data-action="open-product-modal">${icons.plus}Tambah</button>
         <button type="button" class="btn secondary" data-action="share-stock" aria-label="Bagikan stok via WhatsApp">Bagikan WA</button>
       </div>
-    </div>
-    <div class="stock-shortcuts">
       <button type="button" class="btn" data-mass-opname>Stok Opname</button>
-      <button type="button" class="btn secondary" data-action="toggle-low" aria-pressed="${masterLowOnly==="low"}">Stok menipis</button>
     </div>
     <section class="panel data-panel">
       <div class="data-toolbar">
@@ -139,7 +136,7 @@ function renderMaster() {
               ${optionHtml(storageLocations(),masterLocation)}
             </select>
             <select name="status" aria-label="Status stok">
-              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key==="low"?"hidden":""} ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${key==="all"?"Status":label}</option>`).join("")}
+              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${key==="all"?"Status":label}</option>`).join("")}
             </select>
             <button type="button" data-action="clear-master-search">Reset</button>
           </form>
@@ -403,12 +400,6 @@ function bindMaster() {
       masterEditingProductId = null;
       render();
     });
-  document
-    .querySelector('[data-action="toggle-low"]')
-    .addEventListener("click", () => {
-      masterLowOnly = masterLowOnly==="low"?false:"low";
-      render();
-    });
   const masterSearchForm = document.getElementById("master-search-form");
   if (masterSearchForm) {
     const {query,location}=masterSearchForm.elements;
@@ -416,7 +407,6 @@ function bindMaster() {
     const update=()=>{
       masterSearchQuery=query.value;
       masterLocation=location.value;
-      document.querySelector('[data-action="toggle-low"]').setAttribute("aria-pressed",masterLowOnly==="low");
       const rows=masterVisibleProducts();
       panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
         '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';

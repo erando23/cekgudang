@@ -433,12 +433,19 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
   #mass-opname footer {position:static}
 }
 
-.stock-shortcuts {display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
-.stock-shortcuts .btn {min-height:44px;padding-inline:12px}
-.stock-shortcuts [aria-pressed=true] {background:var(--primary);color:white;border-color:var(--primary)}
-.stock-shortcuts [aria-pressed=true]::before {content:"✓ "}
-@media(max-width:600px) {
-  .stock-shortcuts .btn {flex:1;min-width:0;padding-inline:4px;font-size:14px;white-space:normal}
+[data-page=master] .page-head [data-mass-opname] {
+  background:#5941bd;color:#fff;border-color:transparent;min-height:44px;white-space:nowrap
+}
+[data-page=master] .page-head [data-mass-opname]:hover {background:#46329e}
+.content[data-page=master] .page-head .actions {margin-left:auto}
+@media(max-width:760px) {
+  .content[data-page=master] .page-head {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 4px;padding:12px
+  }
+  .content[data-page=master] .page-head [data-mass-opname] {grid-area:1/2;padding:8px 10px;font-size:14px}
+  .content[data-page=master] .page-head .actions {grid-column:1/-1;width:100%;margin:0}
+  .content[data-page=master] .page-head .actions > .btn {flex:1;min-height:44px}
+  .content[data-page=master] .page-head h1 {font-size:clamp(17px,5.4vw,22px)}
 }
 #mass-opname .op-checks {border:1px solid var(--border);border-radius:12px;padding:0 12px;overflow-wrap:anywhere}
 #mass-opname .op-checks summary {cursor:pointer;font-weight:600;padding:13px 0}

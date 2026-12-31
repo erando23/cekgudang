@@ -119,7 +119,8 @@ function opnameDetail(s) {
     ${counting||s.status==="review"?"<p>Stok di gudang ini terkunci hingga sesi selesai atau dibatalkan.</p>":""}
     ${report?`<strong>${opnameSummary(s)}</strong>`:""}
     ${s.status==="done"&&!staff?`<a class="btn secondary" download href="${API_BASE}/opname?excel=${encodeURIComponent(s.id)}">Unduh Excel</a>`:""}
-    <small>Centang sesuai tahap sesi. Tekan Perbarui untuk melihat progres terbaru. Saat hitung ulang, dua bagian terakhir perlu diperiksa kembali.</small>
+    <small>Centang sesuai tahap sesi. Progres checklist diperbarui otomatis. Saat hitung ulang, dua bagian terakhir perlu diperiksa kembali.</small>
+    <small data-sync-checks role="note" hidden></small>
     ${staff?"":opnameChecklist(s,"admin","Checklist Admin")}
     ${s.staff.filter(p=>!staff || p.id===session.userId).map(p=>opnameChecklist(s,"staff-"+p.id,"Checklist Staff · "+p.name)).join("")}
     ${edit?`<p>Isi 0 jika kosong. Kosongkan kolom untuk barang yang belum dihitung. Perubahan tersimpan otomatis.</p>`:""}
@@ -192,6 +193,47 @@ function openMassOpname() {
     }
     body.querySelector("[data-none]").hidden=count>0;
   }
+  let polling=false;
+  async function syncChecks() {
+    if(!live()) return clearInterval(poll);
+    if(document.hidden || busy || polling || !current || current.status==="cancelled") return;
+    const target=current,hint=body.querySelector("[data-sync-checks]");
+    if(!hint) return;
+    polling=true;
+    try {
+      const data=await getData("opname?progress="+encodeURIComponent(target.id));
+      if(!live() || busy || current!==target) return;
+      if(data.viewer.userId!==owner) return expireSession();
+      const changed=data.status!==target.status || data.round!==(target.roundVersion??null);
+      hint.hidden=!changed;
+      hint.textContent=changed?"Tahap sesi berubah. Amankan masukan Anda sebelum menekan Perbarui.":"";
+      // Patch only changed ticks. Keep focus, dirty rows and count conflict markers intact.
+      for(const panel of body.querySelectorAll("[data-list]")){
+        const key=panel.dataset.list;
+        const local=((target.checklists??={})[key]??={});
+        const remote=data.checklists[key]||{};
+        for(const box of panel.querySelectorAll("[data-task-index]")){
+          const i=box.dataset.taskIndex,entry=remote[i];
+          if(changed) box.disabled=true;
+          if(!changed && (entry?.revision??0)<=(local[i]?.revision??0)) continue;
+          if(entry) local[i]=entry;
+          else delete local[i];
+          box.checked=!!entry?.checked;
+          box.nextElementSibling.querySelector("small").textContent=box.checked?entry.by+" · "+formatDate(entry.at)+" WIB":"";
+        }
+        const count=Object.values(local).filter(e=>e.checked).length+"/9";
+        const label=panel.querySelector("summary span");
+        if(label.textContent!==count) label.textContent=count;
+      }
+    } catch(e) {
+      if(!live() || current!==target) return;
+      if(e.status===401) return expireSession();
+      hint.hidden=false;
+      hint.textContent="Progres checklist belum tersinkron. Mencoba kembali…";
+    } finally {polling=false}
+  }
+  const poll=setInterval(syncChecks,3000);
+  dialog.addEventListener("close",()=>clearInterval(poll),{once:true});
   async function load(id) {
     message("Memuat…");
     const data=await getData("opname");

@@ -636,7 +636,10 @@ async function handleApi(request, response, pathname) {
       if (request.method==="POST") return sendJson(response,200,
         await opname.write(db,authentication,JSON.parse(await readRequestBody(request)),productChanges));
       if (request.method!=="GET") return sendJson(response,405,{error:"Metode tidak tersedia."});
-      const excel=new URL(request.url,"http://localhost").searchParams.get("excel");
+      const params=new URL(request.url,"http://localhost").searchParams;
+      if (params.has("progress")) return sendJson(response,200,
+        await opname.progress(db,authentication,params.get("progress")));
+      const excel=params.get("excel");
       const result=await opname.read(db,authentication,excel);
       if (excel) return sendExcel(response,excel+".xlsx",result);
       return sendJson(response,200,result);

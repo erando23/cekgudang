@@ -47,6 +47,26 @@ async function read(db,{user,session},excel) {
     viewer:{userId:user.id,loggedInAt:session.loggedInAt}};
 }
 
+async function progress(db,{user,session},id) {
+  // Fetch only checklist metadata. Never send inventory or count versions to the poller.
+  const result=await db.execute({sql:`SELECT json_extract(data,'$.status') status,
+    json_extract(data,'$.roundVersion') round, json_extract(data,'$.checklists') lists
+    FROM opname_sessions s WHERE s.id=? AND (? != 'STAFF' OR (
+      json_extract(data,'$.status') != 'draft'
+      AND EXISTS (SELECT 1 FROM json_each(s.data,'$.staff') p WHERE json_extract(p.value,'$.id')=?)
+      AND (json_extract(data,'$.status') NOT IN ('done','cancelled') OR NOT EXISTS (
+        SELECT 1 FROM opname_locks l JOIN opname_sessions a ON a.id=l.session_id
+        JOIN json_each(a.data,'$.staff') p JOIN json_each(s.data,'$.locations') loc
+        WHERE json_extract(p.value,'$.id')=? AND json_extract(loc.value,'$.id')=l.location_id
+      ))
+    ))`,args:[id,user.role,user.id,user.id]});
+  const row=result.rows[0];
+  check(row);
+  const lists=JSON.parse(row.lists||"{}"),key="staff-"+user.id;
+  return {viewer:{userId:user.id,loggedInAt:session.loggedInAt},status:row.status,round:row.round,
+    checklists:user.role==="STAFF"?{[key]:lists[key]||{}}:lists};
+}
+
 async function snapshot(tx,s) {
   const ids=JSON.stringify(s.locations.map(l=>l.id));
   const [locks,products,staff]=await tx.batch([
@@ -235,4 +255,4 @@ async function report(s) {
   }
   return book.xlsx.writeBuffer();
 }
-module.exports={read,write};
+module.exports={read,write,progress};

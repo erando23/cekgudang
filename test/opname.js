@@ -81,6 +81,12 @@ async function run() {
   await tick(staff,active,0,false,1,false);
   assert.equal((await session()).checklists["staff-3"][0].checked,false);
   assert.equal((await session()).checklists.admin[0].checked,true);
+  const progress=(actor,s,denied=false)=>api(actor,"opname?progress="+s.id,undefined,denied);
+  await progress(other,active,true);
+  const own=await progress(staff,active);
+  assert.deepEqual(Object.keys(own.checklists),["staff-3"]);
+  assert.ok(!("items" in own) && !("version" in own));
+  assert.equal((await progress(admin,active)).checklists.admin[0].checked,true);
   const blind = await session(staff);
   assert.equal(blind.checklists.admin,undefined);
   assert.equal(blind.items.length,4);
@@ -197,6 +203,7 @@ async function run() {
   const bulk=await session(staff,"Gudang 1");
   assert.equal(bulk.items.length,504);
   assert.ok(!(await sessions(staff)).some(s=>s.id===done.id));
+  await progress(staff,done,true);
   const [a,b,...rest]=bulk.items.map(i=>({id:i.id,physical:1}));
   await Promise.all([tick(staff,bulk,1),tick(other,bulk,1)]);
   const lists=(await session(admin,bulk.name)).checklists;
