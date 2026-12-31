@@ -273,7 +273,7 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   .content .accounts .account-tools [data-tab],.content .accounts article[data-id] .account-identity .muted {font-size:14px}
   .content .accounts article[data-id] .account-identity strong {font-size:18px}
   .daily .stock-overview .stock-metric[data-stock-filter=all] {background:var(--card);color:var(--text);border-bottom:1px solid var(--border)}
-  .daily .stock-overview .stock-metric[data-stock-filter=low][data-zero=false] {background:linear-gradient(115deg,#ffb15b,#ff892f);color:#502200}
+  .daily .stock-overview .stock-metric[data-stock-filter=low][data-zero=false] {background:linear-gradient(115deg,#ffe7c9,#ffd4a2);color:#502200}
   .daily .stock-overview .stock-metric[data-today] {padding-inline:12px 16px}
   .daily .stock-overview .stock-metric[data-today] span {gap:4px}
   .daily .stock-overview .stock-metric[data-today] svg {flex:none}
@@ -286,7 +286,7 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   #purchase-add .purchase-entry-card:has([data-bill-summary]) {gap:12px}
   .content #outbound-add .form-grid {gap:10px}
   .content #outbound-add .field {gap:6px}
-  .content #outbound-add .form-grid:first-child {gap:10px}
+  .content #outbound-add .form-grid:first-child {gap:12px}
   .content #outbound-add .field :is(input,select) {min-height:46px}
   #outbound-add .quantity-control button:disabled {opacity:.7}
   .content .panel:has([data-action^=submit-]:disabled) .actions .btn:disabled {background:var(--bg-secondary);font-weight:500}
@@ -313,50 +313,49 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   .content .range-bar button {white-space:normal}
 }
 
-/* Stock breakdown doubles as the existing status filters. */
-.daily .stock-overview .total-ring {position:relative;display:grid;place-content:center;justify-items:center;gap:2px;background:var(--card);color:var(--text);min-height:132px}
-.total-ring svg {position:absolute;inset:0;margin:auto;transform:rotate(-90deg);width:120px;height:120px;stroke-width:10;stroke-linecap:butt;stroke:none;pointer-events:none}
-.total-ring strong {font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
-.total-ring span {font-size:13px;font-weight:550;color:var(--muted)}
-.daily .total-ring:focus-visible {outline-offset:-4px}
+.step-no {display:inline-grid;place-items:center;margin-right:9px;width:27px;height:27px;font-size:15px;background:var(--primary-soft);color:var(--accent-text);border-radius:9px}
+.bill-overview {margin:0 0 12px}
+.bill-overview summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;color:var(--accent-text);font-size:14px;font-weight:600}
+.bill-overview summary::after {content:"";border:solid currentColor;border-width:0 2px 2px 0;width:6px;height:6px;transform:rotate(45deg);margin:0 4px 4px auto}
+.bill-overview[open] summary::after {transform:rotate(225deg)}
+.content .compact-range {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:520px}
+.content .compact-range > :is(button.period-picker,#history-kind) {grid-column:auto;display:flex;align-items:center;gap:8px;background:var(--card);font-size:15px;font-weight:550;color:var(--text);border:1px solid var(--border-strong);min-height:46px;border-radius:13px;padding-left:12px}
+.content .compact-range .period-picker span {margin-left:auto;margin-right:10px}
+.content .compact-range .period-picker[aria-pressed=true] {color:var(--accent-text);border-color:var(--primary)}
+#period-options {background:var(--card);padding:18px;border-radius:22px;font-size:16px}
+#period-options .btn {font-size:15px;min-height:44px}
+#period-options .btn[aria-pressed=true] {color:var(--on-primary);background:var(--primary)}
+#period-options .local-date {margin:0}
+#period-options .local-date input {min-height:48px}
 @media(max-width:600px) {
-  .daily .stock-overview .total-ring {grid-column:1/4;grid-row:1/4;min-height:150px}
-  .daily .stock-overview .total-ring svg {width:min(95%,137px);height:137px}
-  .daily .stock-overview button.stock-metric[data-stock-filter] {grid-column:4/7;flex-direction:row;align-items:center;justify-content:space-between;min-height:50px;padding:6px 16px 6px 8px;border:none}
-  .daily .stock-overview .stock-metric[data-stock-filter=low][data-zero=false], .daily .stock-overview button.stock-metric[data-stock-filter] {background:var(--card);color:var(--text)}
-  .daily .stock-overview button.stock-metric[data-stock-filter] span {gap:7px;font-size:15px;font-weight:550}
-  .daily .stock-overview button.stock-metric[data-stock-filter] strong {font-size:19px}
-  .daily .stock-overview button.stock-metric[data-stock-filter] span svg {display:block;width:26px;height:26px;padding:5px;border-radius:9px}
-  .daily .stock-overview [data-stock-filter=low] span svg {background:var(--mango);color:var(--warning-text)}
-  .daily .stock-overview [data-stock-filter=empty] span svg {background:var(--berry);color:var(--danger)}
-  .daily .stock-overview [data-stock-filter=safe] span svg {background:var(--mint);color:var(--success)}
-  .daily .stock-overview .stock-metric[data-today] {min-height:45px}
-  .content[data-page=purchase] .page-head {margin-bottom:10px}
-  .content[data-page=purchase] .purchase-mode-tabs {margin-bottom:12px;background:transparent;border-bottom:1px solid var(--border-strong);padding:0;border-radius:0}
-  .content[data-page=purchase] .purchase-mode-tabs button {background:transparent;border-radius:0;box-shadow:none;font-weight:550;font-size:15px}
-  .content[data-page=purchase] .purchase-mode-tabs button.active {border-bottom:3px solid var(--primary);font-weight:700}
-  #purchase-add .purchase-entry-card {gap:10px}
-  #purchase-add .purchase-header-grid .field {gap:5px}
-  #purchase-add .purchase-header-grid .field :is(select,input) {min-height:46px;padding-block:8px}
-  #purchase-add .csv-trigger {background:none;color:var(--muted);padding-inline:6px}
-  #purchase-add .purchase-card-head .badge {font-size:14px;font-weight:550}
-  .daily .daily-row small {font-size:14px}
-  .content .panel:has([data-action^=submit-]:disabled) .actions .btn.ghost {color:var(--muted);font-weight:500}
-  .content #outbound-add .form-grid:first-child {padding-bottom:4px}
-  .content .accounts [data-list] > .account-tools .btn {flex:none}
-  .content .range-bar button[aria-pressed=false] {background:transparent;color:var(--text);font-weight:500}
-  .content .range-bar button {font-size:14px}
-  .content .range-bar {column-gap:4px;margin-bottom:20px}
-  [data-page=master] .data-panel .stock-progress {height:4px;opacity:.78}
+  .content[data-page=purchase] .page-head {margin-bottom:0}
+  .content .bill-overview {margin-bottom:7px}
+  .content[data-page=purchase] .expense-overview {margin-top:0}
+  #purchase-add .purchase-header-grid {grid-template-columns:minmax(0,.96fr) minmax(0,1.04fr);gap:12px 8px}
+  #purchase-add .purchase-header-grid select {padding-inline:7px 23px}
+  #purchase-add .purchase-entry-card {padding:14px;gap:14px}
+  #purchase-add .purchase-workspace .purchase-entry-card:first-child {padding-top:10px;gap:10px}
+  #purchase-add .purchase-card-head .badge {font-size:14px}
+  #purchase-add .csv-trigger {background:none;color:var(--accent-text)}
+  .content .accounts .account-tools [data-tab] {font-size:15px}
+  .content .accounts article[data-id] .account-identity .muted {color:var(--muted);font-weight:500}
+  .content .accounts article:nth-of-type(3n) .account-identity > span {color:var(--danger)}
+  .content #outbound-add {gap:14px}
+  .content #outbound-add .form-grid:first-child {border-bottom:1px solid var(--border);padding-bottom:14px}
+  .content:is([data-page=inbound],[data-page=outbound]) .panel:last-child:has(.btn:disabled) {background:var(--card);border:1px solid var(--border);padding:18px}
+  .content:is([data-page=inbound],[data-page=outbound]) .panel:last-child > div.muted {font-weight:450;color:var(--muted)}
+  [data-page=master] .data-panel > .table-wrap tr:has(.product-link) td:nth-child(3) {font-size:15px;font-weight:550;color:var(--text)}
+  [data-page=master] .table-actions .icon-btn.soft {color:var(--muted)}
+  [data-page=master] .data-panel tr:has(.badge:not(.warn,.danger)) td:nth-child(2) .stock-progress {opacity:.45}
 }
-@media(max-width:359px) {
-  .daily .stock-overview button.stock-metric[data-stock-filter] span {font-size:14px}
-  .content .range-bar button {font-size:13px}
-  .content .accounts [data-list] > .account-tools .btn {padding-inline:7px;font-size:13px}
+@media(max-width:385px) {
+  #purchase-add .purchase-header-grid {grid-template-columns:1fr}
+  .content .compact-range .period-picker svg {display:none}
+  .content .compact-range > :is(button.period-picker,#history-kind) {font-size:14px;padding-left:9px;gap:3px}
+  .content .accounts .account-tools [data-tab] {font-size:13px}
 }
-.daily .stock-overview .total-ring strong {font-size:30px;letter-spacing:-.04em}
-.daily .stock-overview button.stock-metric[data-stock-filter][data-zero=true] strong {font-size:19px}
-@media(max-width:360px){
-  .daily .total-ring span {max-width:80px}
-  .daily .stock-overview .total-ring strong {font-size:26px}
+.content .compact-range #history-kind {
+  appearance:none;padding-right:25px;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:right 19px center,right 14px center;background-size:5px 5px;background-repeat:no-repeat
 }

@@ -281,7 +281,10 @@ function renderPurchase() {
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
     <div class="panel" data-bill-status role="status" hidden></div>
-
+    ${purchaseMode==="input" ? `<details class="bill-overview"><summary>${icons.purchase}Ringkasan pengeluaran</summary><section class="expense-overview">
+      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
+      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
+    </section></details>` : ""}
     ${canViewPurchaseDashboard() ? renderPurchaseModeTabs() : `<section class="panel staff-note"><strong>Mode input ${roleLabel()}</strong><span class="muted">Anda bisa mencatat belanja dan melihat catatan belanja. Dashboard belanja hanya tampil untuk Admin.</span></section>`}
     ${canViewPurchaseDashboard() && purchaseMode === "dashboard" ? renderPurchaseDashboardPage() : renderPurchaseInputPage(draft)}
   `;
@@ -303,7 +306,7 @@ function renderPurchaseInputPage(draft) {
       <section class="panel purchase-entry-card">
         <div class="purchase-card-head">
           <div>
-            <h2 class="section-title">Rincian nota</h2>
+            <h2 class="section-title"><span class="step-no">1</span>Rincian nota</h2>
 
           </div>
         </div>
@@ -333,7 +336,7 @@ function renderPurchaseInputPage(draft) {
         <div class="panel purchase-entry-card">
           <div class="purchase-card-head">
             <div>
-              <h2 class="section-title">Item nota <span class="badge">${purchaseCart.length} item</span></h2>
+              <h2 class="section-title"><span class="step-no">2</span>Item nota <span class="badge">${purchaseCart.length} item</span></h2>
 
             </div>
             <button type="button" class="more-button csv-trigger" popovertarget="csv-tools">CSV ▾</button>
@@ -368,7 +371,7 @@ function renderPurchaseInputPage(draft) {
         <div class="panel purchase-entry-card">
           <div class="purchase-card-head">
             <div>
-              <h2 class="section-title">Daftar sementara</h2>
+              <h2 class="section-title"><span class="step-no">3</span>Daftar sementara</h2>
               ${purchaseCart.length ? '<p class="muted">Periksa item sebelum menyimpan nota.</p>' : ""}
             </div>
           </div>
@@ -382,10 +385,6 @@ function renderPurchaseInputPage(draft) {
       </div>
     </section>
     </form>
-    ${purchaseMode==="input" ? `<section class="expense-overview">
-      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
-      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
-    </section>` : ""}
     <section class="panel data-panel purchase-history-panel">
       <div class="data-toolbar">
         <div>

@@ -16,7 +16,7 @@ function cafeScene() {
     <path fill="#51c77d" d="M0 137V99q31-25 44 5 22-23 40 6l186-2q4-40 36-22 18-34 54-11v62z"/>
     <path fill="#fff5db" d="M76 53h161v77H76z"/>
     <path fill="#ffbc7b" d="M237 53h35v77h-35z"/>
-    <path fill="#184637" d="M77 45h196v3H77zM91 77h78v40H91zm91 0h39v54h-39z"/>
+    <path fill="#184637" d="M77 45h163v3H77zM91 77h78v40H91zm91 0h39v54h-39z"/>
     <path fill="#78dfb5" d="M96 81h31v30H96zm36 0h32v30h-32zm55 1h29v31h-29z"/>
     <path fill="#cbffdb" d="m97 106 21-25h7l-25 30h-3zm36-6 16-19h7l-23 28zm56-1 14-17h7l-21 26z"/>
     <rect x="108" y="16" width="94" height="32" rx="9" fill="#008451"/>

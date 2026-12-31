@@ -10,9 +10,12 @@ function renderHistory() {
       <button class="${historyTab === "transaction" ? "active" : ""}" data-history-tab="transaction">Per Transaksi</button>
       <button class="${historyTab === "item" ? "active" : ""}" data-history-tab="item">Per Barang</button>
     </div>
-    <div class="range-bar">
-      ${Object.entries(rangeLabels).map(([value,label])=>`<button data-range="${value}" aria-pressed="${value===historyRange}">${label}</button>`).join("")}
+    <div class="range-bar compact-range">
+      <button type="button" class="period-picker" popovertarget="period-options" data-range="${escapeAttribute(historyRange)}" aria-pressed="${historyRange!=="all"}">${icons.history}${historyRange==="all" ? "Semua waktu" : rangeLabels[historyRange] || formatShortDate(historyRange)}<span aria-hidden="true">▾</span></button>
+      <div class="action-sheet" popover id="period-options"><strong>Periode transaksi</strong>
+      ${Object.entries(rangeLabels).map(([value,label])=>`<button class="btn secondary" data-period="${value}" aria-pressed="${value===historyRange}">${label}</button>`).join("")}
       <div class="local-date"><input aria-label="Tanggal transaksi" type="date" id="history-date" value="${historyRange in rangeLabels ? "" : historyRange}"><span aria-hidden="true">${historyRange in rangeLabels ? "Pilih tanggal" : formatShortDate(historyRange)}</span></div>
+      </div>
       <select aria-label="Jenis transaksi" id="history-kind">
         <option value="">Semua jenis</option>
         <option value="INBOUND" ${historyKind==="INBOUND"?"selected":""}>Masuk</option>
@@ -200,8 +203,8 @@ function renderItemHistoryRow(row) {
 }
 
 function bindHistory() {
-  document.querySelectorAll("[data-range]").forEach(button=>{
-    button.onclick=()=>showHistory(1,historyTab,itemHistoryProductId,button.dataset.range);
+  document.querySelectorAll("[data-period]").forEach(button=>{
+    button.onclick=()=>showHistory(1,historyTab,itemHistoryProductId,button.dataset.period);
   });
   document.querySelector("#history-date").onchange=e=>{
     if (e.target.validity.valid) showHistory(1,historyTab,itemHistoryProductId,e.target.value || "all");
