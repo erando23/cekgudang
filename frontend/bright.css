@@ -75,7 +75,8 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   .content:is([data-page=inbound],[data-page=outbound]) .panel:last-child > div.muted {font-size:14px;color:var(--muted)}
   .content .page-head p {line-height:1.45;margin-top:8px}
   .daily #stock-lookup {padding:5px 5px 5px 13px;gap:8px;border-radius:17px}
-  .daily #stock-lookup input {font-size:15px}
+  .daily #stock-lookup input {font-size:16px}
+  .daily #stock-lookup input::placeholder {font-size:14px;color:var(--muted)}
   .daily #stock-lookup button {border-radius:12px;padding-inline:12px}
   .daily .stock-overview {background:none;box-shadow:none;border:none;gap:8px;overflow:visible}
   .daily .stock-overview .stock-metric {border:0;border-radius:16px;min-height:62px;gap:5px;padding:11px;box-shadow:none}
@@ -354,8 +355,24 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   .content .compact-range > :is(button.period-picker,#history-kind) {font-size:14px;padding-left:9px;gap:3px}
   .content .accounts .account-tools [data-tab] {font-size:13px}
 }
-.content .compact-range #history-kind {
+.content .compact-range #history-kind,
+.content .compact-range > button.period-picker {
   appearance:none;padding-right:25px;
   background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
   background-position:right 19px center,right 14px center;background-size:5px 5px;background-repeat:no-repeat
+}
+.content .compact-range .period-picker span {display:none}
+
+@media(max-width:740px){
+ .content #outbound-add .form-grid:first-child {border-radius:0}
+ .content .stock-bell b {right:-4px;top:-7px;box-shadow:0 0 0 2px var(--card)}
+ .content .daily .quick-links button[data-route] {border-color:transparent;box-shadow:none}
+ .content .daily .stock-overview .stock-metric[data-today] span {font-size:14px}
+ [data-page=master] .data-panel > .table-wrap tr:has(.product-link) td:nth-child(3) {font-size:14px;font-weight:400;color:var(--muted)}
+ .content .accounts .account-tools button[data-action=create] {width:auto;flex:none;padding-inline:12px;border-radius:14px;font-size:14px}
+ .content[data-page=purchase] .page-head > .badge {color:var(--muted);background:transparent;font-weight:500;padding-inline:0}
+ .content .bill-overview summary {color:var(--muted);font-weight:500}
+ .content .bill-overview summary svg {display:none}
+ .content .bill-overview {margin-bottom:0}
+ .content[data-page=inbound] [data-refresh-stock] {margin-block:10px}
 }
