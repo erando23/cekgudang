@@ -122,11 +122,12 @@ function renderMaster() {
       </div>
       <div class="actions">
         <button class="btn" data-action="open-product-modal">${icons.plus}Tambah</button>
-        <button type="button" class="more-button" aria-label="Opsi stok" popovertarget="stock-tools">•••</button>
-        <div popover id="stock-tools" class="action-sheet"><strong>Opsi stok</strong>
-        <button class="btn secondary" data-action="toggle-low">${masterLowOnly ? "Tampilkan Semua" : "Stok menipis"}</button>
-        <button class="btn secondary" popovertarget="stock-tools" popovertargetaction="hide" data-action="share-stock">Bagikan via WA</button></div>
+        <button type="button" class="btn secondary" data-action="share-stock" aria-label="Bagikan stok via WhatsApp">Bagikan WA</button>
       </div>
+    </div>
+    <div class="stock-shortcuts">
+      <button type="button" class="btn" data-mass-opname>Stok Opname</button>
+      <button type="button" class="btn secondary" data-action="toggle-low" aria-pressed="${masterLowOnly==="low"}">Stok menipis</button>
     </div>
     <section class="panel data-panel">
       <div class="data-toolbar">
@@ -138,14 +139,13 @@ function renderMaster() {
               ${optionHtml(storageLocations(),masterLocation)}
             </select>
             <select name="status" aria-label="Status stok">
-              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${key==="all"?"Status":label}</option>`).join("")}
+              ${Object.entries(statuses).map(([key,label])=>`<option value="${key}" ${key==="low"?"hidden":""} ${key===(masterLowOnly===true?"alert":masterLowOnly||"all")?"selected":""}>${key==="all"?"Status":label}</option>`).join("")}
             </select>
             <button type="button" data-action="clear-master-search">Reset</button>
           </form>
         </div>
       </div>
       <div class="stock-utilities"><small aria-live="polite" class="stock-count">${products.length} barang</small>
-      <button type="button" class="btn secondary small" data-mass-opname>Stok Opname</button>
       ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}</div>
         <div class="table-wrap">
           <table>
@@ -406,7 +406,7 @@ function bindMaster() {
   document
     .querySelector('[data-action="toggle-low"]')
     .addEventListener("click", () => {
-      masterLowOnly = masterLowOnly?false:"low";
+      masterLowOnly = masterLowOnly==="low"?false:"low";
       render();
     });
   const masterSearchForm = document.getElementById("master-search-form");
@@ -416,6 +416,7 @@ function bindMaster() {
     const update=()=>{
       masterSearchQuery=query.value;
       masterLocation=location.value;
+      document.querySelector('[data-action="toggle-low"]').setAttribute("aria-pressed",masterLowOnly==="low");
       const rows=masterVisibleProducts();
       panel.querySelector("tbody").innerHTML=rows.map(renderProductRow).join("") ||
         '<tr><td colspan="7">Tidak ada barang yang cocok.</td></tr>';

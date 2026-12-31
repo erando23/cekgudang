@@ -58,6 +58,13 @@ async function run() {
   await action(admin,{},"create",setup);
   const draft = await session();
   assert.equal(draft.status,"draft");
+  const tick=(actor,s,index,denied=false,revision=0,checked=true)=>action(actor,s,"checklist",
+    {index,checked,revision,status:s.status,round:s.roundVersion},denied);
+  await tick(admin,draft,0);
+  await tick(admin,draft,0,true);
+  await tick(admin,draft,6,true);
+  await tick(staff,draft,0,true);
+  await tick(finance,draft,0,true);
   await move([1]); // Snapshot at start, not when planning.
   const product = {name:"Stok nol",unit:"pcs",minStock:0,locationId:1};
   await write("products","product-create",{product});
@@ -68,7 +75,14 @@ async function run() {
   assert.deepEqual(sorted.map(row=>row.stock),[25,9,13,0]);
   assert.ok(sorted.every(row=>row.physical===null && row.locationId===1));
   assert.equal((await sessions(other)).length,0);
+  await tick(other,active,0,true);
+  await tick(staff,active,9,true);
+  await tick(staff,active,0);
+  await tick(staff,active,0,false,1,false);
+  assert.equal((await session()).checklists["staff-3"][0].checked,false);
+  assert.equal((await session()).checklists.admin[0].checked,true);
   const blind = await session(staff);
+  assert.equal(blind.checklists.admin,undefined);
   assert.equal(blind.items.length,4);
   assert.ok(blind.items.every(row=>!("stock" in row)));
   for (const route of ["stocks","state"]) {
@@ -109,7 +123,12 @@ async function run() {
   const review = await session();
   assert.equal(review.status,"review");
   await move([1],true);
+  await tick(admin,review,4);
+  await tick(staff,review,7);
   await action(admin,review,"recount",{ids:[1]});
+  await tick(staff,review,7,true);
+  assert.equal((await session()).checklists.admin[4],undefined);
+  assert.equal((await session(staff)).checklists["staff-3"][7],undefined);
   const recount = await session(staff);
   assert.ok(recount.items.every(i=>!("previous" in i)));
   await action(staff,active,"save",{items:[items[0]]},true);
@@ -128,6 +147,9 @@ async function run() {
   await action(admin,ready,"approve",approval);
   await action(admin,ready,"approve",approval,true);
   const done = await session(finance);
+  await tick(admin,done,8);
+  assert.equal((await session()).version,done.version);
+  assert.equal((await session()).checklists.admin[8].checked,true);
   assert.equal(done.status,"done");
   assert.equal(done.items.length,4);
   assert.equal(done.items.find(row=>row.id===1).reason,"Rusak");
@@ -176,6 +198,10 @@ async function run() {
   assert.equal(bulk.items.length,504);
   assert.ok(!(await sessions(staff)).some(s=>s.id===done.id));
   const [a,b,...rest]=bulk.items.map(i=>({id:i.id,physical:1}));
+  await Promise.all([tick(staff,bulk,1),tick(other,bulk,1)]);
+  const lists=(await session(admin,bulk.name)).checklists;
+  assert.equal(Object.keys(lists).length,2);
+  assert.equal(Object.keys((await session(other,bulk.name)).checklists).length,1);
   await Promise.all([action(staff,bulk,"save",{items:[a]}),action(other,bulk,"save",{items:[b]})]);
   const shared=await session(other,bulk.name);
   assert.ok(shared.items.slice(0,2).every(i=>i.physical===1));

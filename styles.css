@@ -432,3 +432,16 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
   #mass-opname .op-tools > * {flex-basis:120px}
   #mass-opname footer {position:static}
 }
+
+.stock-shortcuts {display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.stock-shortcuts .btn {min-height:44px;padding-inline:12px}
+.stock-shortcuts [aria-pressed=true] {background:var(--primary);color:white;border-color:var(--primary)}
+.stock-shortcuts [aria-pressed=true]::before {content:"✓ "}
+@media(max-width:600px) {
+  .stock-shortcuts .btn {flex:1;min-width:0;padding-inline:4px;font-size:14px;white-space:normal}
+}
+#mass-opname .op-checks {border:1px solid var(--border);border-radius:12px;padding:0 12px;overflow-wrap:anywhere}
+#mass-opname .op-checks summary {cursor:pointer;font-weight:600;padding:13px 0}
+#mass-opname .op-checks strong {display:block;padding:10px 0;border-top:1px solid var(--border)}
+#mass-opname .op-checks label {display:flex;gap:8px;min-height:44px;padding:6px 0;line-height:1.5}
+#mass-opname .op-checks input {flex-shrink:0;margin:2px 0}

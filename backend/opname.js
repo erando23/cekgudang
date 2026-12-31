@@ -31,6 +31,8 @@ async function read(db,{user,session},excel) {
     if (user.role!=="STAFF") return true;
     if (!assigned(s,user) || s.status==="draft") return false;
     if (["done","cancelled"].includes(s.status) && s.locations.some(l=>blind.has(l.id))) return false;
+    const key="staff-"+user.id;
+    s.checklists={[key]:s.checklists?.[key]||{}};
     if (s.status!=="done") for (const item of s.items) {
       delete item.stock;
       delete item.previous;
@@ -107,6 +109,26 @@ async function write(db,{user,session},input,productChanges) {
     const row=await tx.execute({sql:"SELECT data FROM opname_sessions WHERE id=?",args:[id]});
     check(row.rows.length,"Sesi tidak ditemukan.");
     const s=JSON.parse(row.rows[0].data);
+    // Checklist edits share the transaction lock but never advance count versions.
+    if (action==="checklist") {
+      const {index,checked,revision}=input;
+      check(Number.isInteger(index) && index>=0 && index<9 && typeof checked==="boolean");
+      check(s.status!=="cancelled" && input.status===s.status && input.round===s.roundVersion,
+        "Tahap sesi berubah. Tekan Perbarui.",409);
+      if (admin) {
+        check(index<2 || (index===2 && s.startedAt) || (index<6 && s.status==="review") || s.status==="done");
+      } else {
+        check(assigned(s,user) && s.status!=="draft");
+        check(index!==7 || ["review","done"].includes(s.status));
+      }
+      const key=admin?"admin":"staff-"+user.id;
+      const list=((s.checklists??={})[key]??={});
+      check((list[index]?.revision??0)===revision,"Checklist berubah. Tekan Perbarui.",409);
+      list[index]={checked,revision:revision+1,by:user.name,at:now};
+      await tx.execute({sql:"UPDATE opname_sessions SET data=? WHERE id=?",args:[JSON.stringify(s),id]});
+      await tx.commit();
+      return {entry:list[index]};
+    }
     check(admin || (assigned(s,user) && ["save","submit"].includes(action)));
     const counting=["active","recount"].includes(s.status);
     const saving=action==="save" && counting;
@@ -148,6 +170,9 @@ async function write(db,{user,session},input,productChanges) {
           Object.assign(item,{physical:null,note:"",by:"",countedAt:null});
         }
       }
+      // A new round requires fresh confirmation of the review and counting tasks.
+      for(const list of Object.values(s.checklists||{}))
+        for(let i=3;i<9;i++) delete list[i];
       s.status="recount";
       s.roundVersion=s.version+1;
     } else if (action==="approve" && s.status==="review") {

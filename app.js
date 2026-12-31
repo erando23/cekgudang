@@ -191,10 +191,10 @@ function renderTopbar(user) {
       </div>
       <div class="topbar-actions">
         ${route==="dashboard" && !isHydrating ? stockBell() : ""}
-        <label class="global-search">
+        ${route==="master"?"":`<label class="global-search">
           <span>${icons.search}</span>
-          <input aria-label="Cari" placeholder="Nama barang atau lokasi" value="${route === "master" ? escapeAttribute(masterSearchQuery) : ""}" />
-        </label>
+          <input aria-label="Cari" placeholder="Nama barang atau lokasi" />
+        </label>`}
         <button class="icon-btn" data-action="toggle-theme" title="Mode gelap" aria-label="Mode gelap" aria-pressed="${theme==="dark"}">${theme === "dark" ? icons.sun : icons.moon}</button>
         <div class="avatar-chip"><span>${escapeAttribute(user.name.slice(0, 1))}</span><div><strong>${escapeAttribute(user.name)}</strong><small>${roleLabel(user.role)}</small></div></div>
       </div>

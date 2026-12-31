@@ -25,6 +25,68 @@ function opnameSummary(s) {
   return `${s.items.length} barang · ${equal} sesuai · ${less} kurang · ${s.items.length-equal-less} lebih · Akurasi ${(100*equal/s.items.length).toLocaleString("id-ID",{maximumFractionDigits:2})}%`;
 }
 
+const opnameTasks=[
+  [
+    [
+      "Sebelum mulai",
+      "Semua transaksi sebelumnya sudah dicatat.",
+      "Gudang, petugas dan pembagian area sudah dikonfirmasi.",
+      "Pergerakan fisik barang dihentikan dan sesi sudah dimulai."
+    ],
+    [
+      "Saat memeriksa",
+      "Semua barang sudah dihitung dan konflik diselesaikan.",
+      "Hasil nol dan selisih besar sudah diperiksa ulang bila perlu.",
+      "Alasan setiap selisih sudah lengkap dan terverifikasi."
+    ],
+    [
+      "Setelah persetujuan",
+      "Status Selesai dan saldo akhir sudah diperiksa.",
+      "Gudang sudah terbuka dan petugas sudah diberi tahu.",
+      "Laporan Excel sudah diunduh dan diarsipkan."
+    ]
+  ],
+  [
+    [
+      "Sebelum menghitung",
+      "Saya masuk dengan akun sendiri dan membuka sesi yang benar.",
+      "Saya memahami area tugas dan pembagian rak.",
+      "Saya sudah memeriksa satuan dan lokasi barang."
+    ],
+    [
+      "Saat menghitung",
+      "Saya menghitung jumlah fisik setiap barang di area saya.",
+      "Angka nol hanya diisi untuk barang yang sudah diperiksa dan kosong.",
+      "Catatan dan hasil hitung sudah tersimpan."
+    ],
+    [
+      "Sebelum meninggalkan sesi",
+      "Saya sudah memeriksa hasil bersama petugas lain dan menangani konflik.",
+      "Petugas yang disepakati sudah menyerahkan hasil lengkap.",
+      "Saya sudah menyelesaikan permintaan hitung ulang jika ada."
+    ]
+  ]
+];
+
+function opnameChecklist(s,key,title) {
+  const admin=key==="admin",list=s.checklists?.[key]||{};
+  const own=admin?isAdmin():userRole()==="STAFF" && key==="staff-"+session.userId;
+  const count=Object.values(list).filter(entry=>entry.checked).length;
+  return `<details class="op-checks" data-list="${key}">
+    <summary>${escapeAttribute(title)} · <span>${count}/9</span></summary>
+    ${opnameTasks[admin?0:1].map(([heading,...tasks],group)=>`
+      <strong>${heading}</strong>
+      ${tasks.map((task,n)=>{
+        const index=group*3+n,entry=list[index];
+        const available=admin ? index<2 || (index===2 && s.startedAt) || (index<6 && s.status==="review") || s.status==="done"
+          : index!==7 || ["review","done"].includes(s.status);
+        return `<label><input type="checkbox" data-task-index="${index}" ${entry?.checked?"checked":""}
+          ${own && available && s.status!=="cancelled"?"":"disabled"}>
+          <span>${task}<small>${entry?.checked?escapeAttribute(entry.by)+" · "+formatDate(entry.at)+" WIB":""}</small></span></label>`;
+      }).join("")}`).join("")}
+  </details>`;
+}
+
 function opnameDetail(s) {
   const esc=escapeAttribute,admin=isAdmin(),staff=userRole()==="STAFF";
   const counting=["active","recount"].includes(s.status);
@@ -57,6 +119,9 @@ function opnameDetail(s) {
     ${counting||s.status==="review"?"<p>Stok di gudang ini terkunci hingga sesi selesai atau dibatalkan.</p>":""}
     ${report?`<strong>${opnameSummary(s)}</strong>`:""}
     ${s.status==="done"&&!staff?`<a class="btn secondary" download href="${API_BASE}/opname?excel=${encodeURIComponent(s.id)}">Unduh Excel</a>`:""}
+    <small>Centang sesuai tahap sesi. Tekan Perbarui untuk melihat progres terbaru. Saat hitung ulang, dua bagian terakhir perlu diperiksa kembali.</small>
+    ${staff?"":opnameChecklist(s,"admin","Checklist Admin")}
+    ${s.staff.filter(p=>!staff || p.id===session.userId).map(p=>opnameChecklist(s,"staff-"+p.id,"Checklist Staff · "+p.name)).join("")}
     ${edit?`<p>Isi 0 jika kosong. Kosongkan kolom untuk barang yang belum dihitung. Perubahan tersimpan otomatis.</p>`:""}
     ${rows?`<div class="op-tools">
       <input type="search" aria-label="Cari barang" placeholder="Cari barang atau ID">
@@ -196,6 +261,26 @@ function openMassOpname() {
   dialog.oncancel=e=>{e.preventDefault();close()};
   dialog.oninput=e=>{
     const input=e.target;
+    if(input.hasAttribute("data-task-index")){
+      const panel=input.closest("[data-list]"),key=panel.dataset.list;
+      const index=Number(input.dataset.taskIndex),checked=input.checked;
+      const list=((current.checklists??={})[key]??={});
+      run(async()=>{
+        try {
+          await flush();
+          const {entry}=await post("checklist",{index,checked,revision:list[index]?.revision??0,
+            status:current.status,round:current.roundVersion});
+          list[index]=entry;
+          input.nextElementSibling.querySelector("small").textContent=checked?entry.by+" · "+formatDate(entry.at)+" WIB":"";
+          panel.querySelector("summary span").textContent=Object.values(list).filter(e=>e.checked).length+"/9";
+          message("Checklist tersimpan.");
+        } catch(e) {
+          input.checked=!checked;
+          throw e;
+        }
+      });
+      return;
+    }
     if(input.closest(".op-tools")) return filter();
     if(input.hasAttribute("data-all")) for(const box of body.querySelectorAll("[name=locationIds]")) box.checked=input.checked;
     if(input.name==="locationIds") body.querySelector("[data-all]").checked=!body.querySelector("[name=locationIds]:not(:checked)");

@@ -433,7 +433,8 @@ async function stockTest(local,cookie,otherStaff,otherPurchase,finance) {
     await page.locator("select[name=location]").selectOption("1");
     await page.locator("#master-search-form input").fill("Telur");
     for(const status of ["safe","low","empty"]){
-      await page.locator("select[name=status]").selectOption(status);
+      if(status==="low") await page.click('[data-action="toggle-low"]');
+      else await page.locator("select[name=status]").selectOption(status);
       assert.ok(await page.evaluate(key=>masterVisibleProducts().every(p=>p.locationId===1 &&
         p.name.includes("Telur") && (totalStock(p.id)===0?"empty":totalStock(p.id)<=p.minStock?"low":"safe")===key),status));
     }
