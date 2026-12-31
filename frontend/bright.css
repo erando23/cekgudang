@@ -312,3 +312,51 @@ body .btn:not(.secondary,.ghost,.danger,:disabled):hover {box-shadow:0 4px 12px 
   [data-page=master] .data-panel tr:has(.no-price) td:nth-child(4) {grid-column:1/-1;grid-row:3}
   .content .range-bar button {white-space:normal}
 }
+
+/* Stock breakdown doubles as the existing status filters. */
+.daily .stock-overview .total-ring {position:relative;display:grid;place-content:center;justify-items:center;gap:2px;background:var(--card);color:var(--text);min-height:132px}
+.total-ring svg {position:absolute;inset:0;margin:auto;transform:rotate(-90deg);width:120px;height:120px;stroke-width:10;stroke-linecap:butt;stroke:none;pointer-events:none}
+.total-ring strong {font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.total-ring span {font-size:13px;font-weight:550;color:var(--muted)}
+.daily .total-ring:focus-visible {outline-offset:-4px}
+@media(max-width:600px) {
+  .daily .stock-overview .total-ring {grid-column:1/4;grid-row:1/4;min-height:150px}
+  .daily .stock-overview .total-ring svg {width:min(95%,137px);height:137px}
+  .daily .stock-overview button.stock-metric[data-stock-filter] {grid-column:4/7;flex-direction:row;align-items:center;justify-content:space-between;min-height:50px;padding:6px 16px 6px 8px;border:none}
+  .daily .stock-overview .stock-metric[data-stock-filter=low][data-zero=false], .daily .stock-overview button.stock-metric[data-stock-filter] {background:var(--card);color:var(--text)}
+  .daily .stock-overview button.stock-metric[data-stock-filter] span {gap:7px;font-size:15px;font-weight:550}
+  .daily .stock-overview button.stock-metric[data-stock-filter] strong {font-size:19px}
+  .daily .stock-overview button.stock-metric[data-stock-filter] span svg {display:block;width:26px;height:26px;padding:5px;border-radius:9px}
+  .daily .stock-overview [data-stock-filter=low] span svg {background:var(--mango);color:var(--warning-text)}
+  .daily .stock-overview [data-stock-filter=empty] span svg {background:var(--berry);color:var(--danger)}
+  .daily .stock-overview [data-stock-filter=safe] span svg {background:var(--mint);color:var(--success)}
+  .daily .stock-overview .stock-metric[data-today] {min-height:45px}
+  .content[data-page=purchase] .page-head {margin-bottom:10px}
+  .content[data-page=purchase] .purchase-mode-tabs {margin-bottom:12px;background:transparent;border-bottom:1px solid var(--border-strong);padding:0;border-radius:0}
+  .content[data-page=purchase] .purchase-mode-tabs button {background:transparent;border-radius:0;box-shadow:none;font-weight:550;font-size:15px}
+  .content[data-page=purchase] .purchase-mode-tabs button.active {border-bottom:3px solid var(--primary);font-weight:700}
+  #purchase-add .purchase-entry-card {gap:10px}
+  #purchase-add .purchase-header-grid .field {gap:5px}
+  #purchase-add .purchase-header-grid .field :is(select,input) {min-height:46px;padding-block:8px}
+  #purchase-add .csv-trigger {background:none;color:var(--muted);padding-inline:6px}
+  #purchase-add .purchase-card-head .badge {font-size:14px;font-weight:550}
+  .daily .daily-row small {font-size:14px}
+  .content .panel:has([data-action^=submit-]:disabled) .actions .btn.ghost {color:var(--muted);font-weight:500}
+  .content #outbound-add .form-grid:first-child {padding-bottom:4px}
+  .content .accounts [data-list] > .account-tools .btn {flex:none}
+  .content .range-bar button[aria-pressed=false] {background:transparent;color:var(--text);font-weight:500}
+  .content .range-bar button {font-size:14px}
+  .content .range-bar {column-gap:4px;margin-bottom:20px}
+  [data-page=master] .data-panel .stock-progress {height:4px;opacity:.78}
+}
+@media(max-width:359px) {
+  .daily .stock-overview button.stock-metric[data-stock-filter] span {font-size:14px}
+  .content .range-bar button {font-size:13px}
+  .content .accounts [data-list] > .account-tools .btn {padding-inline:7px;font-size:13px}
+}
+.daily .stock-overview .total-ring strong {font-size:30px;letter-spacing:-.04em}
+.daily .stock-overview button.stock-metric[data-stock-filter][data-zero=true] strong {font-size:19px}
+@media(max-width:360px){
+  .daily .total-ring span {max-width:80px}
+  .daily .stock-overview .total-ring strong {font-size:26px}
+}

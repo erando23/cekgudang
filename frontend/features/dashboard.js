@@ -31,6 +31,17 @@ function renderDashboard() {
   const low = products.filter(p => totalStock(p.id) <= Number(p.minStock))
     .sort((a,b) => totalStock(a.id) - totalStock(b.id));
   const recent = state.transactions.slice(-5).reverse();
+  const emptyCount = products.filter(p=>totalStock(p.id)===0).length;
+  const lowCount = low.filter(p=>totalStock(p.id)>0).length;
+  const safeCount = products.length - low.length;
+  // Decorative ring mirrors the three labelled stock filters.
+  let offset=0;
+  const segments=[["#12af69",safeCount],["#ff8d27",lowCount],["#ed4138",emptyCount]].map(([color,count])=>{
+    const size=products.length ? count*100/products.length : 0;
+    const segment=`<circle cx="60" cy="60" r="52" pathLength="100" stroke="${color}" stroke-dasharray="${Math.max(0,size-Math.min(size/4,1.3))} 100" stroke-dashoffset="-${offset}"/>`;
+    offset+=size;
+    return segment;
+  }).join("");
   const statusIcons = {low: '<path d="M12 4 2 21h20zM12 10v4m0 3h.01"/>',empty: '<circle cx="12" cy="12" r="9"/><path d="M7 12h10"/>',safe: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'};
   const metric = (label, count, filter, icon) => `
     <button class="stock-metric" data-zero="${count===0}" ${["all","low","empty","safe"].includes(filter) ? `data-stock-filter="${filter}"` : `data-today="${filter}"`}>
@@ -48,10 +59,10 @@ function renderDashboard() {
         <div class="suggestions" hidden></div>
       </form>
       <div class="stock-overview">
-        ${metric("Barang aktif", products.length, "all", "warehouse")}
-        ${metric("Menipis", low.filter(p=>totalStock(p.id)>0).length, "low", "master")}
-        ${metric("Habis",low.filter(p=>totalStock(p.id)===0).length,"empty","warehouse")}
-        ${metric("Aman",products.length-low.length,"safe","warehouse")}
+        <button class="total-ring" data-stock-filter="all"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="var(--border)"/>${segments}</svg><strong>${products.length}</strong><span>Barang aktif</span></button>
+        ${metric("Menipis", lowCount, "low", "master")}
+        ${metric("Habis",emptyCount,"empty","warehouse")}
+        ${metric("Aman",safeCount,"safe","warehouse")}
         ${metric("Masuk hari ini", state.dashboard?.todayInbound ?? 0, "INBOUND", "inbound")}
         ${metric("Keluar hari ini", state.dashboard?.todayOutbound ?? 0, "OUTBOUND", "outbound")}
       </div>

@@ -281,10 +281,7 @@ function renderPurchase() {
       ${canViewPurchaseDashboard() ? `<span class="badge">Admin</span>` : `<span class="badge warn">Input ${roleLabel()}</span>`}
     </div>
     <div class="panel" data-bill-status role="status" hidden></div>
-    ${purchaseMode==="input" ? `<section class="expense-overview">
-      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
-      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
-    </section>` : ""}
+
     ${canViewPurchaseDashboard() ? renderPurchaseModeTabs() : `<section class="panel staff-note"><strong>Mode input ${roleLabel()}</strong><span class="muted">Anda bisa mencatat belanja dan melihat catatan belanja. Dashboard belanja hanya tampil untuk Admin.</span></section>`}
     ${canViewPurchaseDashboard() && purchaseMode === "dashboard" ? renderPurchaseDashboardPage() : renderPurchaseInputPage(draft)}
   `;
@@ -385,6 +382,10 @@ function renderPurchaseInputPage(draft) {
       </div>
     </section>
     </form>
+    ${purchaseMode==="input" ? `<section class="expense-overview">
+      <div>${isAdmin()?"Hari ini":"Catatan saya hari ini"}<strong>${formatCurrency(policy.totals(state.analytics.day).total)}</strong></div>
+      <div>${isAdmin()?"Bulan ini":"Catatan saya bulan ini"}<strong>${formatCurrency(policy.totals(state.analytics.month).total)}</strong></div>
+    </section>` : ""}
     <section class="panel data-panel purchase-history-panel">
       <div class="data-toolbar">
         <div>
