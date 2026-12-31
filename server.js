@@ -353,6 +353,8 @@ async function replaceInventory(inputState) {
     const revision=await transaction.execute("SELECT value FROM app_meta WHERE key='state_revision'");
     const nextRevision=Number(revision.rows[0].value)+1;
     const statements = [
+      { sql: "DELETE FROM opname_locks", args: [] },
+      { sql: "DELETE FROM opname_sessions", args: [] },
       { sql: "DELETE FROM transaction_items", args: [] },
       { sql: "DELETE FROM purchase_items", args: [] },
       { sql: "DELETE FROM purchase_records", args: [] },
@@ -426,7 +428,7 @@ async function replaceInventory(inputState) {
 }
 
 
-function productChanges(current, input, user) {
+function productChanges(current, input, user, adjustmentId) {
   const {operation, product} = input;
   const importing = operation === "import";
   const creating = importing || operation === "product-create";
@@ -453,7 +455,7 @@ function productChanges(current, input, user) {
       if (!stock || current.productStocks.length!==1 || stock.locationId!==old.locationId ||
           !Number.isSafeInteger(row.quantity) || row.quantity<0 || row.quantity===stock.quantity || !reason || reason.length>300)
         throw stateError("Periksa jumlah fisik dan alasan penyesuaian.");
-      const delta=row.quantity-stock.quantity, txId="ADJ-"+crypto.randomUUID();
+      const delta=row.quantity-stock.quantity, txId=adjustmentId??("ADJ-"+crypto.randomUUID());
       return [
         {sql:"INSERT INTO transactions(id,type,user_id,source_location_id,created_at) VALUES (?,?,?,?,?)",args:[txId,delta>0?"INBOUND":"OUTBOUND",user.id,old.locationId,new Date().toISOString()]},
         {sql:"INSERT INTO transaction_items(transaction_id,product_id,location_id,quantity) VALUES(?,?,?,?)",args:[txId,id,old.locationId,Math.abs(delta)]},
@@ -627,6 +629,24 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (pathname === "/api/opname") {
+    response.setHeader("Cache-Control","no-store");
+    const opname=require("./backend/opname");
+    try {
+      if (request.method==="POST") return sendJson(response,200,
+        await opname.write(db,authentication,JSON.parse(await readRequestBody(request)),productChanges));
+      if (request.method!=="GET") return sendJson(response,405,{error:"Metode tidak tersedia."});
+      const excel=new URL(request.url,"http://localhost").searchParams.get("excel");
+      const result=await opname.read(db,authentication,excel);
+      if (excel) return sendExcel(response,excel+".xlsx",result);
+      return sendJson(response,200,result);
+    } catch (error) {
+      if (error instanceof SyntaxError) return sendJson(response,400,{error:"Data tidak valid."});
+      if (error.code==="STATE_FORBIDDEN" || error.status) return sendJson(response,error.status||403,{error:error.message});
+      console.error("Opname failed",error.code);
+      return sendJson(response,500,{error:"Gagal memproses opname."});
+    }
+  }
   if (pathname === "/api/users" || pathname.startsWith("/api/users/")) {
     response.setHeader("Cache-Control", "no-store");
     try {

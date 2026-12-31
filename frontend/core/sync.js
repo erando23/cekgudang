@@ -57,6 +57,8 @@ function applyStock(snapshot) {
     }
     if (!open) document.querySelector(".suggestions").hidden=true;
   } else {
+    const blindNotice=document.querySelector("[data-blind-locations]");
+    if(blindNotice) blindNotice.hidden=!state.blindLocationIds?.length;
     const time=document.querySelector(".stock-time");
     if (time) {
       const box=document.createElement("div");

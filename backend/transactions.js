@@ -9,14 +9,22 @@ async function writeOperation(input, user, version) {
     const digest = crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
     const current=await inventory.context(transaction,input,[
       {sql:"SELECT role FROM users WHERE id=? AND active=1 AND session_version=?",args:[user.id,version]},
-      {sql:"SELECT digest FROM receipts WHERE actor=? AND token=?",args:[user.id,requestId]}
+      {sql:"SELECT digest FROM receipts WHERE actor=? AND token=?",args:[user.id,requestId]},
+      "SELECT location_id FROM opname_locks"
     ]);
-    const [actor,receipt]=current.checks;
+    const [actor,receipt,locks]=current.checks;
     if (actor.rows[0]?.role !== user.role) throw stateError("Sesi dicabut.","SESSION_REVOKED");
     if (receipt.rows.length) {
       if (receipt.rows[0].digest !== digest) throw stateError("ID permintaan sudah digunakan.");
       await transaction.rollback();
       return {revision:current.revision};
+    }
+    if (locks.rows.length && operation!=="purchase") {
+      const locked=new Set(locks.rows.map(r=>r.location_id));
+      const targets=operation==="transactions"?current.products:operation==="import"?input.rows:
+        [input.product,current.products.find(p=>p.id===input.product?.id)];
+      if (Array.isArray(targets) && targets.some(p=>locked.has(p?.locationId)))
+        throw stateError("Gudang sedang dikunci untuk stok opname. Transaksi belum disimpan.");
     }
     // Rebase only within an uninterrupted sequence of tracked stock movements.
     if (!(operation==="transactions" && revision<current.revision && current.disjoint))

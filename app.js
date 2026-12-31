@@ -248,7 +248,9 @@ function render() {
           <button class="btn secondary" data-action="logout">Keluar akun</button>
         </div>
       </aside>
-      <main class="content" data-page="${route}">${renderTopbar(user)}${isHydrating ? renderSkeletonPage() : renderPage()}</main>
+      <main class="content" data-page="${route}">${renderTopbar(user)}
+        <p data-blind-locations ${state.blindLocationIds?.length?"":"hidden"}>Stok gudang yang Anda hitung disembunyikan sementara. Buka Stok → Stok Opname untuk melanjutkan.</p>
+        ${isHydrating ? renderSkeletonPage() : renderPage()}</main>
     </div>
   `;
 

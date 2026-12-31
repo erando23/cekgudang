@@ -11,6 +11,7 @@ module.exports={
     "frontend/core/session.js",
     "frontend/core/api.js",
     "frontend/features/inventory.js",
+    "frontend/features/opname.js",
     "frontend/features/purchase.js",
     "frontend/components/search.js",
     "frontend/components/notification.js",

@@ -34,6 +34,12 @@ const minus=page.getByRole("button",{name:"Kurangi jumlah"});
 const plus=page.getByRole("button",{name:"Tambah jumlah"});
 for(const width of [320,390,1280]){
   await page.setViewportSize({width,height:800});
+  // Measure the settled layout, not four different frames of the panel entrance.
+  await ev(async()=>{
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(document.getAnimations()
+      .filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).map(a=>a.finished));
+  });
   const [l,n,r,info]=await Promise.all([minus,quantity,plus,page.locator("#outbound-stock")].map(el=>el.boundingBox()));
   assert.ok(l.x<n.x && n.x<r.x && Math.abs(l.y-r.y)<1 && info.y>=r.y+r.height);
   assert.ok(await minus.isDisabled());

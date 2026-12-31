@@ -46,7 +46,7 @@ function productLocation(productId) {
 }
 
 function activeProducts() {
-  return state.products.filter((product) => product.active !== false);
+  return state.products.filter((product) => product.active !== false && !state.blindLocationIds?.includes(product.locationId));
 }
 
 function renderWarehouse() {
@@ -103,6 +103,7 @@ function masterVisibleProducts() {
       ? `${product.name} ${locationName}`.toLowerCase().includes(query)
       : true;
     return (
+      !state.blindLocationIds?.includes(product.locationId) &&
       matchesSearch &&
       (!masterLocation || String(product.locationId)===masterLocation) &&
       matchesStatus(product)
@@ -144,6 +145,7 @@ function renderMaster() {
         </div>
       </div>
       <div class="stock-utilities"><small aria-live="polite" class="stock-count">${products.length} barang</small>
+      <button type="button" class="btn secondary small" data-mass-opname>Stok Opname</button>
       ${canUseBulkImport() ? `<details class="import-tools"><summary>Impor dari Excel</summary>${renderImportBox()}</details>` : ""}</div>
         <div class="table-wrap">
           <table>
@@ -382,6 +384,7 @@ function bindStockRows(panel) {
 }
 
 function bindMaster() {
+  document.querySelector("[data-mass-opname]").onclick=openMassOpname;
   const productForm = document.getElementById("product-form");
   if (productForm) {
     if(masterEditingProductId){

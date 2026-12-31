@@ -6,6 +6,8 @@ const locationsSQL = "SELECT id,name,type FROM locations ORDER BY id";
 const conversionSQL = "operation='product-update' AND CASE WHEN json_valid(details) THEN json_extract(details,'$.factor') END IS NOT NULL";
 
 const indexStatements = [
+    "CREATE TABLE IF NOT EXISTS opname_sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS opname_locks (location_id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES opname_sessions(id))",
     "CREATE TABLE IF NOT EXISTS bill_names (line_id INTEGER PRIMARY KEY REFERENCES purchase_items(id) ON DELETE CASCADE, name TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sync_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS line_snapshots (line_id INTEGER PRIMARY KEY REFERENCES transaction_items(id) ON DELETE CASCADE, product_name TEXT, unit TEXT, location_name TEXT)",
@@ -92,10 +94,15 @@ async function stocks(db,user,skipPrices=false) {
   const queries = [revisionSQL,versionSQL,"SELECT id,name,username,role FROM users ORDER BY id",locationsSQL,
     productsSQL+" ORDER BY id",stockSQL+" ORDER BY product_id,location_id"];
   if (!skipPrices && user.role!=="STAFF") queries.push(priceSQL(user));
-  const [rev,domains,users,locations,products,quantities,prices] = await db.batch(queries,"read");
+  if (user.role==="STAFF") queries.push({sql:`SELECT location_id FROM opname_locks l
+    JOIN opname_sessions s ON s.id=l.session_id
+    WHERE EXISTS (SELECT 1 FROM json_each(s.data,'$.staff') WHERE json_extract(value,'$.id')=?)`,args:[user.id??null]});
+  const [rev,domains,users,locations,products,quantities,extra] = await db.batch(queries,"read");
+  const blindLocationIds=user.role==="STAFF"?extra.rows.map(r=>r.location_id):[];
   return {versions:versions(domains),revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
-    products:products.rows.map(p=>({...p,active:Boolean(p.active)})),productStocks:quantities.rows,
-    prices:priceMap(prices)};
+    products:products.rows.map(p=>({...p,active:Boolean(p.active)})),blindLocationIds,
+    productStocks:quantities.rows.filter(r=>!blindLocationIds.includes(r.locationId)),
+    prices:priceMap(user.role==="STAFF"?undefined:extra)};
 }
 
 async function purchases(db,user) {

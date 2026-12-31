@@ -204,6 +204,18 @@ Draf disimpan di sessionStorage per tab, akun dan sesi. Setiap modul memiliki ke
 - Gunakan Chrome dan instal Playwright Core dengan `npm install --prefix node_modules/.ui-check playwright-core`. Jalankan `npm run verify` untuk tes API dan UI dengan SQLite sementara. Setelah commit, `npm run deploy` menjalankan verifikasi sebelum push main ke GitHub. Push langsung melewati pemeriksaan lokal ini.
 - Setelah Vercel Ready, jalankan `node test/p0.js --live`. Browser hanya membaca aset publik dari cravora.web.id. Seluruh permintaan API browser diarahkan ke server lokal untuk pengujian dan metode selain GET diblokir pada halaman live.
 
+## Stok opname massal
+
+1. Admin membuka **Stok → Stok Opname → Buat opname**, memilih satu atau beberapa gudang dan petugas, lalu menyimpan sesi. Pilih semua gudang untuk pemeriksaan menyeluruh. Draft belum mengunci stok.
+2. Tekan **Mulai opname** saat gudang siap berhenti menerima dan mengeluarkan barang. Sistem mencatat saldo semua barang aktif, termasuk stok nol. Transaksi, impor dan perubahan master yang menyentuh gudang terkunci ditolak seluruhnya. Pisahkan transaksi gudang lain agar tetap bisa disimpan.
+3. Staff yang ditugaskan membuka sesi dan mengisi hasil fisik tanpa melihat saldo sistem. Angka 0 berarti kosong. Kolom kosong berarti belum diperiksa. Tunggu pesan **Draft tersimpan** sebelum menutup. Selama pemeriksaan, laporan lama untuk gudang yang sama disembunyikan dari petugas. Saat hitung ulang, hasil sebelumnya juga disembunyikan.
+   - Petugas dapat menghitung barang berbeda secara bersamaan. Tekan **Perbarui** untuk melihat hasil petugas lain sebelum menyerahkan sesi.
+   - Jika dua petugas mengubah barang yang sama, hanya penyimpanan pertama yang diterima. Salin semua masukan yang belum tersimpan sebelum menekan **Perbarui**. Periksa hasil terbaru bersama petugas lain sebelum mengisi ulang.
+4. Setelah semua barang diperiksa, tekan **Serahkan hasil**. Admin dapat memilih barang untuk dihitung ulang. Lengkapi alasan setiap selisih sebelum menyetujui. Persetujuan mencatat transaksi masuk atau keluar dan membuka kunci dalam satu proses. Pembatalan membuka kunci tanpa perubahan stok. Menutup halaman tidak membatalkan sesi.
+5. Buka sesi selesai untuk melihat hasil. Admin dan Akuntan dapat mengunduh Excel. Akurasi adalah persentase jenis barang dengan hasil fisik sama dengan saldo awal. Staff hanya dapat melihat sesi yang ditugaskan.
+
+Sebelum kembali ke versi aplikasi yang belum mendukung penguncian, selesaikan atau batalkan semua sesi berjalan.
+
 ## Kontrol data dan laporan
 
 - Di Stok, pilih Edit untuk memperbaiki master. Bila admin lain menyimpan perubahan, periksa hasil penggabungan dan pilih nilai untuk setiap kolom yang bentrok. Konversi satuan memerlukan faktor positif dan alasan. Hasil stok harus bulat. Periksa minimum stok dalam satuan baru.
