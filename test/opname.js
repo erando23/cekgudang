@@ -47,7 +47,7 @@ async function run() {
     const locations=new Set(items.map(i=>i.locationId));
     const transaction={type,id:crypto.randomUUID(),sourceLocationId:locations.size===1 ? items[0].locationId : null,
       destLocationId:type==="INBOUND" ? null : 5};
-    return write("transactions","transactions",{transaction,items},denied,staff);
+    return write("transactions","transactions",{transaction,items},denied,finance);
   }
   const sessions = async (actor=admin)=>(await api(actor,"opname")).sessions;
   const session = async (actor=admin,name="Bulanan")=>(await sessions(actor)).find(s=>s.name===name);
@@ -256,7 +256,7 @@ async function run() {
     await action(admin,{},"create",{...setup,name,staffIds:[3,other.userId],locationIds:[locationId]});
     const before=(await state()).revision;
     await action(admin,await session(admin,name),"start");
-    if(locationId===1) await api(staff,"transactions",{operation:"transactions",userId:3,revision:before,
+    if(locationId===1) await api(finance,"transactions",{operation:"transactions",userId:2,revision:before,
       requestId:crypto.randomUUID(),transaction:{id:crypto.randomUUID(),type:"INBOUND",sourceLocationId:2},
       items:[{productId:4,locationId:2,quantity:1}]});
   }

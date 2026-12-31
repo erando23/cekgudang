@@ -1,5 +1,7 @@
 module.exports = function transactions({db,inventory,crypto,stateError,assertStateRevision,purchaseChanges,productChanges}) {
 async function writeOperation(input, user, version) {
+  // Staff writes are limited to assigned opname sessions, handled separately.
+  if (!["ADMIN","AKUNTAN"].includes(user.role)) throw stateError("Akses ditolak.");
   const transaction = await db.transaction("write");
   try {
 

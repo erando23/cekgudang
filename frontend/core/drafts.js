@@ -75,6 +75,7 @@ function persistDrafts() {
 }
 
 function restoreTabDrafts() {
+  if(userRole()==="STAFF") return; // Do not replay writes saved before the role change.
   try {
     const d=JSON.parse(sessionStorage.getItem(draftKey()) || sessionStorage.getItem(legacyDraftKey));
     if (!d) return;

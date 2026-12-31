@@ -109,13 +109,14 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
   );
   next.productStocks[0].quantity = 8;
   next.productStocks[1].quantity = 7;
-  assert.doesNotThrow(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "STAFF" }));
+  assert.throws(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "STAFF" }), /Akses ditolak/);
+  assert.doesNotThrow(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "AKUNTAN" }));
 
   const negativeStock = structuredClone(next);
   negativeStock.transactionItems[0].quantity = 11;
   negativeStock.productStocks[0].quantity = -1;
   assert.throws(
-    () => server.validateStateOperation(current, negativeStock, "outbound", { id: 7, role: "STAFF" }),
+    () => server.validateStateOperation(current, negativeStock, "outbound", { id: 7, role: "AKUNTAN" }),
     /Stok lokasi tidak cukup/,
   );
   console.log("Multi-location transaction checks passed.");

@@ -93,7 +93,7 @@ function mobileNavigation() {
     </button>`;
   return `<nav class="bottom-nav" aria-label="Navigasi utama">
     ${link("dashboard","Beranda")}${link("master","Stok","warehouse")}
-    ${link("record","Catat","plus",true)}${link("history","Riwayat")}
+    ${canAccessRoute("inbound")?link("record","Catat","plus",true):""}${link("history","Riwayat")}
     ${link("menu","Menu","master",true)}
   </nav>
   <dialog class="task-sheet" aria-labelledby="sheet-label">

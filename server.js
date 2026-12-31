@@ -219,7 +219,7 @@ function assertStockChanges(currentState, nextState, operation, items) {
 function validateStateOperation(currentState, nextState, operation, user) {
   const role = user?.role;
   if (!operation) throw stateError("Operasi state wajib diisi.", "STATE_OPERATION_REQUIRED");
-  if (!["ADMIN", "STAFF", "AKUNTAN"].includes(role)) throw stateError("Role tidak valid.", "STATE_FORBIDDEN");
+  if (!["ADMIN", "AKUNTAN"].includes(role)) throw stateError("Akses ditolak.");
 
   if (operation === "product-create") {
     assertSectionUnchanged(currentState, nextState, "locations");
@@ -238,7 +238,7 @@ function validateStateOperation(currentState, nextState, operation, user) {
     if (stock.productId !== product.id || stock.locationId !== product.locationId || Number(stock.quantity) !== 0) {
       throw stateError("Stok awal produk baru harus nol di lokasi penyimpanannya.");
     }
-    if (role !== "ADMIN" && Number(product.minStock) !== 0) throw stateError("Staff/Akuntan tidak boleh mengatur minimum stok.");
+    if (role !== "ADMIN" && Number(product.minStock) !== 0) throw stateError("Akuntan tidak boleh mengatur minimum stok.");
     return;
   }
 

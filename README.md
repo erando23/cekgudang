@@ -93,9 +93,9 @@ Server hanya melayani aset frontend yang diizinkan; source, database, env, dan f
 
 - Login role Admin, Staff, dan Akuntan.
 - Dashboard total barang, low stock, dan transaksi terbaru.
-- Master Data dengan tambah barang single item untuk Admin dan Staff.
+- Master Data dengan tambah barang single item untuk Admin dan Akuntan.
 - Admin dapat nonaktifkan barang dan import Excel.
-- Staff dapat mengakses semua halaman kecuali Pengguna, Belanja dan bulk input Excel.
+- Staff dapat melihat Beranda, Stok, dan Riwayat serta mengerjakan opname yang ditugaskan.
 - Akuntan dapat mengakses semua halaman kecuali Pengguna, bulk input Excel dan Dashboard Belanja.
 - Barang Masuk multi-item dalam satu ID transaksi.
 - Barang Keluar multi-item dengan validasi stok cukup.
@@ -111,7 +111,7 @@ Server hanya melayani aset frontend yang diizinkan; source, database, env, dan f
 - UI dipoles menjadi dashboard SaaS dark futuristik dengan glassmorphism, neon teal/green, noise texture halus, dan motion CSS.
 - Halaman Master Data dibuat data-first: tabel stok tampil sebagai fokus utama.
 - Form tambah barang dipindahkan ke modal dari tombol `Tambah Barang`.
-- Role Staff tetap dapat menambahkan barang single item dari modal.
+- Staff tidak dapat menambah barang atau mencatat barang masuk dan keluar.
 - Role Admin tetap dapat import Excel dan nonaktifkan barang.
 - Layout responsif untuk desktop dan mobile.
 
@@ -128,7 +128,7 @@ MVP 1 Fondasi Aplikasi:
 MVP 2 Master Data & Stok:
 
 - Daftar barang dengan kolom nama barang, jumlah, min stok, lokasi, dan status.
-- Tambah barang single item oleh Admin dan Staff.
+- Tambah barang single item oleh Admin dan Akuntan.
 - Edit barang hanya Admin.
 - Nonaktifkan barang hanya Admin.
 - Import Excel hanya Admin.

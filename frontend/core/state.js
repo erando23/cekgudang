@@ -13,8 +13,8 @@ const ROLE_LABELS = {
 const ROUTE_ACCESS = {
   users: ["ADMIN"],
   dashboard: ["ADMIN", "STAFF", "AKUNTAN"],
-  inbound: ["ADMIN", "STAFF", "AKUNTAN"],
-  outbound: ["ADMIN", "STAFF", "AKUNTAN"],
+  inbound: ["ADMIN", "AKUNTAN"],
+  outbound: ["ADMIN", "AKUNTAN"],
   purchase: ["ADMIN", "AKUNTAN"],
   history: ["ADMIN", "STAFF", "AKUNTAN"],
   master: ["ADMIN", "STAFF", "AKUNTAN"],

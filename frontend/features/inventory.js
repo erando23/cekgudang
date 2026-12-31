@@ -59,10 +59,10 @@ function renderWarehouse() {
         <h2>Lokasi penyimpanan</h2>
         <p>Monitor sebaran stok, risiko low stock, dan kesiapan gudang dalam satu layar.</p>
       </div>
-      <div class="actions">
+      ${canAccessRoute("inbound")?`<div class="actions">
         <button class="btn" data-route="inbound">Catat Masuk</button>
         <button class="btn ghost" data-route="outbound">Catat Keluar</button>
-      </div>
+      </div>`:""}
     </div>
     <section class="warehouse-grid">
       ${locations
@@ -121,7 +121,7 @@ function renderMaster() {
 
       </div>
       <div class="actions">
-        <button class="btn" data-action="open-product-modal">${icons.plus}Tambah</button>
+        ${userRole()!=="STAFF"?`<button class="btn" data-action="open-product-modal">${icons.plus}Tambah</button>`:""}
         <button type="button" class="btn secondary" data-action="share-stock" aria-label="Bagikan stok via WhatsApp">Bagikan WA</button>
       </div>
       <button type="button" class="btn" data-mass-opname>Stok Opname</button>
@@ -164,7 +164,7 @@ function renderMaster() {
         </div>
         ${stockTime()}
     </section>
-    ${masterModalOpen ? renderProductModal() : ""}
+    ${masterModalOpen && userRole()!=="STAFF" ? renderProductModal() : ""}
     ${productDetailId ? renderProductDetailModal(productDetailId) : ""}
     ${csvImportPreview ? renderImportPreviewModal() : ""}
   `;
@@ -208,10 +208,10 @@ function renderProductDetailModal(productId) {
           </div>
         </div>
         </div>
-        <div class="detail-actions">
+        ${canAccessRoute("inbound")?`<div class="detail-actions">
           <button class="btn" data-route="inbound">Barang masuk</button>
           <button class="btn ghost" data-route="outbound">Barang keluar</button>
-        </div>
+        </div>`:""}
       </section>
     </dialog>
   `;
@@ -256,7 +256,7 @@ function renderProductModal() {
             <button type="button" class="btn secondary" data-task="conversion">Konversi satuan</button>
             <button type="button" class="btn secondary" data-task="opname">Sesuaikan stok fisik</button>
           </div>`:""}
-          ${isAdmin() ? "" : `<p class="muted">Untuk Staff, minimum stok otomatis 0 dan dapat dirapikan Admin nanti.</p>`}
+          ${isAdmin() ? "" : `<p class="muted">Untuk Akuntan, minimum stok otomatis 0 dan dapat dirapikan Admin nanti.</p>`}
           <div class="actions">
             <button class="btn" type="submit">${submitLabel}</button>
             <button class="btn ghost" type="button" data-action="close-product-modal">Batal</button>
@@ -395,7 +395,7 @@ function bindMaster() {
   }
   document
     .querySelector('[data-action="open-product-modal"]')
-    .addEventListener("click", () => {
+    ?.addEventListener("click", () => {
       masterModalOpen = true;
       masterEditingProductId = null;
       render();

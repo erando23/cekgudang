@@ -452,3 +452,6 @@ main :is(button,a,summary):focus-visible {outline:3px solid var(--accent-text);o
 #mass-opname .op-checks strong {display:block;padding:10px 0;border-top:1px solid var(--border)}
 #mass-opname .op-checks label {display:flex;gap:8px;min-height:44px;padding:6px 0;line-height:1.5}
 #mass-opname .op-checks input {flex-shrink:0;margin:2px 0}
+
+.bottom-nav:not(:has([data-sheet=record])) {grid-template-columns:repeat(4,minmax(0,1fr))}
+.daily .quick-links:has(> :only-child) {grid-template-columns:1fr}
