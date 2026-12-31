@@ -372,7 +372,7 @@ function renderPurchaseInputPage(draft) {
           <div class="purchase-card-head">
             <div>
               <h2 class="section-title">Daftar sementara</h2>
-              <p class="muted">Periksa item sebelum menyimpan nota.</p>
+              ${purchaseCart.length ? '<p class="muted">Periksa item sebelum menyimpan nota.</p>' : ""}
             </div>
           </div>
         ${renderPurchaseCart()}
@@ -568,7 +568,7 @@ function renderPurchaseOutletChart(rows) {
 }
 
 function renderPurchaseCart() {
-  if (!purchaseCart.length) return `<div class="muted">Daftar masih kosong.</div>`;
+  if (!purchaseCart.length) return `<div class="empty-bill">Belum ada item di nota ini.</div>`;
   return `
     <div class="table-wrap compact-purchase-table">
       <table>

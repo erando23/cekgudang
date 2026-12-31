@@ -359,7 +359,7 @@ function renderProductRow(product) {
       <td>${quantity} ${escapeAttribute(product.unit)}${stockProgress(product,quantity)}</td>
       <td>${product.minStock} ${escapeAttribute(product.unit)}</td>
       <td>${escapeAttribute(location ? location.name : "-")}</td>
-      ${isAdmin() ? `<td>${lastPurchase ? `<strong>${formatCurrency(lastPurchase.item.unitPrice)}</strong><div class="muted">${formatShortDate(lastPurchase.record.date)}</div>` : `<span class="muted">-</span>`}</td>` : ""}
+      ${isAdmin() ? `<td class="${lastPurchase ? "" : "no-price"}">${lastPurchase ? `<strong>${formatCurrency(lastPurchase.item.unitPrice)}</strong><div class="muted">${formatShortDate(lastPurchase.record.date)}</div>` : `<span class="muted">-</span>`}</td>` : ""}
       <td><span class="badge ${quantity===0 ? "danger" : low ? "warn" : ""}">${!product.active?"Arsip":quantity===0 ? "Habis" : low ? "Menipis" : "Aman"}</span></td>
       ${isAdmin() ? `<td><div class="table-actions">${!product.active?`<button class="btn secondary" data-activate="${product.id}">Aktifkan</button>`:`<button class="icon-btn soft" title="Detail" data-detail-product="${product.id}">${icons.eye}</button><button class="icon-btn soft" title="Edit" data-edit-product="${product.id}">${icons.edit}</button><button class="icon-btn danger" title="Nonaktifkan" data-delete-product="${product.id}">${icons.trash}</button>`}</div></td>` : ""}
     </tr>
