@@ -120,9 +120,11 @@ function renderMaster() {
 
       </div>
       <div class="actions">
-        <button class="btn" data-action="open-product-modal">Tambah Barang</button>
+        <button class="btn" data-action="open-product-modal">${icons.plus}Tambah</button>
+        <button type="button" class="more-button" aria-label="Opsi stok" popovertarget="stock-tools">•••</button>
+        <div popover id="stock-tools" class="action-sheet"><strong>Opsi stok</strong>
         <button class="btn secondary" data-action="toggle-low">${masterLowOnly ? "Tampilkan Semua" : "Stok menipis"}</button>
-        <button class="btn secondary" data-action="share-stock">Bagikan via WA</button>
+        <button class="btn secondary" popovertarget="stock-tools" popovertargetaction="hide" data-action="share-stock">Bagikan via WA</button></div>
       </div>
     </div>
     <section class="panel data-panel">

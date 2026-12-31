@@ -49,7 +49,7 @@ function renderDashboard() {
       </form>
       <div class="stock-overview">
         ${metric("Barang aktif", products.length, "all", "warehouse")}
-        ${metric("Stok menipis", low.filter(p=>totalStock(p.id)>0).length, "low", "master")}
+        ${metric("Menipis", low.filter(p=>totalStock(p.id)>0).length, "low", "master")}
         ${metric("Habis",low.filter(p=>totalStock(p.id)===0).length,"empty","warehouse")}
         ${metric("Aman",products.length-low.length,"safe","warehouse")}
         ${metric("Masuk hari ini", state.dashboard?.todayInbound ?? 0, "INBOUND", "inbound")}

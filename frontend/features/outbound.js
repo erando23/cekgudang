@@ -10,7 +10,7 @@ function renderOutbound() {
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">Rincian barang</h2>
+        <h2 class="section-title">Rincian pengiriman</h2>
         <form id="outbound-add" class="grid">
           <div class="form-grid">
             <div class="field">
@@ -38,7 +38,7 @@ function renderOutbound() {
         </form>
       </div>
       <div class="panel">
-        <h2 class="section-title">Daftar Barang Keluar</h2>
+        <h2 class="section-title">Daftar keluar</h2>
         ${renderCart(outboundCart, "outbound")}
         <div class="actions" style="margin-top: 12px;">
           <button class="btn" data-action="submit-outbound">Simpan Barang Keluar</button>

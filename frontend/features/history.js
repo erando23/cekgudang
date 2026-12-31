@@ -3,7 +3,7 @@ function renderHistory() {
     <div class="page-head motion-fade">
       <div>
         <h1>${pageSymbol("history")}Riwayat Transaksi</h1>
-        <p>Telusuri pergerakan stok berdasarkan tanggal.</p>
+        <p>Telusuri barang masuk dan keluar.</p>
       </div>
     </div>
     <div class="tabs">
@@ -98,7 +98,7 @@ function renderTransactionCard(trx) {
         <span>${user ? escapeAttribute(user.name) : "-"}</span>
         <span>${escapeAttribute(trx.reason?"Opname · "+trx.reason:locationText)}</span>
       </div>
-      <div class="transaction-reference">ID · ${escapeAttribute(trx.id)}</div>
+      <details class="transaction-reference"><summary>ID transaksi</summary><code>${escapeAttribute(trx.id)}</code></details>
     </article>
   `;
 }

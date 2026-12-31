@@ -339,7 +339,8 @@ function renderPurchaseInputPage(draft) {
               <h2 class="section-title">Item nota <span class="badge">${purchaseCart.length} item</span></h2>
 
             </div>
-            <div class="purchase-head-actions">
+            <button type="button" class="more-button csv-trigger" popovertarget="csv-tools">CSV ▾</button>
+            <div popover id="csv-tools" class="action-sheet"><strong>Nota dari CSV</strong>
               <a class="btn ghost small" href="/template-nota-belanja.csv" download="template-nota-belanja.csv" title="Nama, qty, satuan, harga">Templat CSV</a>
               <label class="btn secondary small file-btn">Unggah CSV<input id="purchase-csv-upload" type="file" accept=".csv,text/csv" /></label>
 
@@ -347,7 +348,7 @@ function renderPurchaseInputPage(draft) {
           </div>
           <div class="purchase-item-grid quick-purchase-grid">
             <div class="field">
-              <label>Item</label>
+              <label>Nama item</label>
               <input name="itemName" list="purchase-product-options" placeholder="Nama barang / biaya" autocomplete="off" required />
               <input name="productId" type="hidden" value="" />
               <datalist id="purchase-product-options">${productOptionHtml()}</datalist>
@@ -370,7 +371,7 @@ function renderPurchaseInputPage(draft) {
         <div class="panel purchase-entry-card">
           <div class="purchase-card-head">
             <div>
-              <h2 class="section-title">Daftar Sementara</h2>
+              <h2 class="section-title">Daftar sementara</h2>
               <p class="muted">Periksa item sebelum menyimpan nota.</p>
             </div>
           </div>
@@ -736,7 +737,10 @@ function bindPurchase() {
     if (nextItemInput) nextItemInput.focus();
   });
   const csvUpload = document.getElementById("purchase-csv-upload");
-  if (csvUpload) csvUpload.addEventListener("change", (event) => importPurchaseCsv(event, formElement));
+  if (csvUpload) csvUpload.addEventListener("change", (event) => {
+    csvUpload.closest("[popover]")?.hidePopover();
+    importPurchaseCsv(event, formElement);
+  });
   document.querySelectorAll("[data-purchase-cart-field]").forEach((input) => {
     input.addEventListener("change", () => {
       const item = purchaseCart[Number(input.dataset.index)];

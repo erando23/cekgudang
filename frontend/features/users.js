@@ -41,7 +41,9 @@ function bindUsers(root) {
         <div class="account-identity"><span aria-hidden="true">${esc(Array.from(u.name.trim())[0] || "?")}</span><strong>${esc(u.name)}</strong> ${u.id === session.userId ? "(Anda)" : ""}
           <div class="muted">@${esc(u.username)} · ${roleLabel(u.role)}</div></div>
         <b class="${u.active ? "enabled" : "disabled"}">${u.active ? "Aktif" : "Nonaktif"}</b>
-        <div class="account-tools">${["edit","password",...(u.active ? ["revoke","deactivate"] : ["activate"])].map(action =>
+        <button type="button" class="more-button" popovertarget="person-${u.id}" aria-label="Kelola akun ${esc(u.name)}">•••</button>
+        <div popover id="person-${u.id}" class="action-sheet"><strong>${esc(u.name)}</strong>
+          ${["edit","password",...(u.active ? ["revoke","deactivate"] : ["activate"])].map(action =>
           `<button class="btn small ${action === "deactivate" ? "danger" : "secondary"}" data-action="${action}" aria-label="${actions[action]}" title="${actions[action]}">${({edit:"Edit akun",password:"Reset sandi",revoke:"Akhiri semua sesi"})[action] || actions[action]}</button>`).join("")}</div>
       </article>`).join("")}`;
   }
@@ -134,6 +136,7 @@ function bindUsers(root) {
     const button = event.target.closest("button");
     if (!button || busy || modal.open) return;
     const { action, tab: nextTab, next, back } = button.dataset;
+    if (action) button.closest("[popover]")?.hidePopover();
     if (action) return openForm(action,users.find(u => u.id === Number(button.closest("article")?.dataset.id)));
     if (nextTab) { tab = nextTab; previous.length = 0; cursor = null; }
     else if (next) { previous.push(cursor); cursor = next; }

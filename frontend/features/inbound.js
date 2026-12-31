@@ -3,12 +3,12 @@ function renderInbound() {
     <div class="page-head motion-fade">
       <div>
         <h1>${pageSymbol("inbound")}Barang Masuk</h1>
-        <p>Catat satu atau beberapa barang per transaksi.</p>
+        <p>Catat barang yang diterima gudang.</p>
       </div>
     </div>
     <section class="grid cols-2">
       <div class="panel">
-        <h2 class="section-title">Rincian barang</h2>
+        <h2 class="section-title">Barang diterima</h2>
         <form id="inbound-add" class="grid">
           <div class="form-grid">
             <div class="field">
@@ -26,7 +26,7 @@ function renderInbound() {
         </form>
       </div>
       <div class="panel">
-        <h2 class="section-title">Daftar Barang Masuk</h2>
+        <h2 class="section-title">Daftar masuk</h2>
         ${renderCart(inboundCart, "inbound")}
         <div class="actions" style="margin-top: 12px;">
           <button class="btn" data-action="submit-inbound">Simpan Barang Masuk</button>
