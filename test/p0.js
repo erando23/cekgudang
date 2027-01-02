@@ -55,9 +55,6 @@ async function run(){
   const move=(type,lines=items)=>command("transactions",{transaction:{type,id:crypto.randomUUID(),sourceLocationId:null,destLocationId:type==="INBOUND"?null:5},items:lines},2);
   const beforeDenied=await state();
   await api(staff,"products",command("product-create",{product:{...product,name:"Barang Staff"}},3),403);
-  for(const type of ["INBOUND","OUTBOUND"]){
-    await api(staff,"transactions",{...move(type),userId:3},403);
-  }
   assert.deepEqual(await state(),beforeDenied);
   await api(finance,"products",command("product-create",{product:{...product,name:"Barang Akuntan"}},2));
   assert.equal((await state()).revision,++revision);
@@ -121,10 +118,15 @@ async function run(){
   await api(finance,"transactions",{...last(2),revision:null},403);
   await api(admin,"transactions",last(2),403);
   assert.deepEqual(await stock(),[0,0]);
-  assert.equal((await api(staff,"dashboard")).outboundCount,3);
+  assert.equal((await api(finance,"dashboard")).outboundCount,3);
+  assert.deepEqual((await api(staff,"dashboard")).transactions,[]);
+  await api(staff,"history",undefined,403);
+  await api(staff,"history?productId=1",undefined,403);
   await api(staff,"purchases",undefined,403);
   assert.equal((await api(finance,"purchases")).purchaseRecords.length,1);
-  assert.equal((await api(staff,"stocks")).prices[a.id],undefined);
+  const picker=await api(staff,"stocks");
+  assert.equal(picker.prices[a.id],undefined);
+  assert.ok(picker.products.every(p=>p.active && !("minStock" in p)));
   assert.equal((await api(finance,"stocks")).prices[a.id].item.unitPrice,123);
   const receive=(productId,locationId)=>command("transactions",{
     transaction:{type:"INBOUND",id:crypto.randomUUID(),sourceLocationId:locationId,destLocationId:null},
@@ -174,8 +176,8 @@ async function run(){
   assert.equal(afterImport.products.length,stocks.products.length+500);
   assert.equal(afterImport.revision,revision);
   console.log("Excel 500, commit + replay + stocks ms",Math.round(performance.now()-bulkStart));
-  await api(staff,"history?page=-1",undefined,400);
-  await api(staff,"history?start=invalid",undefined,400);
+  await api(finance,"history?page=-1",undefined,400);
+  await api(finance,"history?start=invalid",undefined,400);
   const dayStart=new Date();
   dayStart.setHours(0,0,0,0);
   const tomorrow=new Date(dayStart);
@@ -239,21 +241,21 @@ async function run(){
         const expected=(await fixture.execute({sql:"SELECT count(*) n FROM transaction_items i JOIN transactions t ON t.id=i.transaction_id WHERE i.product_id=? AND t.created_at>=? AND t.created_at<?",args:[id,begin,until]})).rows[0].n;
         assert.equal(cold.pageCount,Math.max(1,Math.ceil(expected/9)));
         assert.equal(cold.transactionItems.length,Math.min(9,expected));
-        const warm=await api(staff,path);
+        const warm=await api(finance,path);
         assert.equal(warm.pageCount,cold.pageCount);
         assert.deepEqual(warm.transactionItems,cold.transactionItems);
         if(expected>100) console.log("Filtered history cold ms",elapsed.toFixed(1));
       }
-      const firstPage=await api(staff,"history?page=1");
+      const firstPage=await api(finance,"history?page=1");
       const rareStart=performance.now();
-      const rare=await api(staff,"history?productId="+b.id);
+      const rare=await api(finance,"history?productId="+b.id);
       assert.ok(rare.transactionItems.length && rare.transactionItems.every(line=>line.productId===b.id));
       console.log("Rare product ms",Math.round(performance.now()-rareStart));
-      const page2=await api(staff,"history?page=2");
+      const page2=await api(finance,"history?page=2");
       assert.equal(new Set([...firstPage.transactions,...page2.transactions].map(t=>t.id)).size,18);
-      const beyond=await api(staff,"history?page="+(firstPage.pageCount+1));
+      const beyond=await api(finance,"history?page="+(firstPage.pageCount+1));
       assert.equal(beyond.page,firstPage.pageCount);
-      const lastPage=await api(staff,"history?page="+firstPage.pageCount);
+      const lastPage=await api(finance,"history?page="+firstPage.pageCount);
       assert.deepEqual(beyond.transactions,lastPage.transactions);
       assert.equal(lastPage.transactions.length,size%9||9);
       const realNow=Date.now;
@@ -653,20 +655,27 @@ async function browserTest(url,cookie){
       await form.evaluate(f=>f.requestSubmit());
       await page.locator("#login-form").waitFor();
       await page.evaluate(()=>login("lusi","lusi1357"));
-      await page.locator("#stock-lookup").waitFor();
-      assert.equal(await page.locator('.quick-links [data-route="purchase"]').count(),0);
-      const forbidden='[data-route="inbound"],[data-route="outbound"],[data-sheet="record"],[data-action="open-product-modal"]';
+      await page.waitForSelector("#inbound-add");
+      const forbidden='[data-route="master"],[data-route="history"],[data-route="purchase"],[data-route="dashboard"],[data-route="users"],.global-search,[data-action="open-product-modal"]';
       assert.equal(await page.locator(forbidden).count(),0);
-      for(const target of ["inbound","outbound"]){
+      for(const target of ["master","history","purchase","users","dashboard"]){
         await page.evaluate(key=>setRoute(key),target);
-        assert.equal(await page.evaluate(()=>route),"dashboard");
+        assert.equal(await page.evaluate(()=>route),"inbound");
       }
-      await page.evaluate(()=>setRoute("master"));
-      assert.equal(await page.locator(forbidden).count(),0);
-      await page.locator(".product-link").first().click();
-      await page.waitForSelector(".product-dialog[open]");
-      assert.equal(await page.locator(forbidden).count(),0);
-      await page.locator(".product-dialog .icon-btn").first().click();
+      for(const type of ["inbound","outbound"]){
+        await page.locator('[data-route="'+type+'"]:visible').first().click();
+        const add=page.locator("#"+type+"-add");
+        const beforeStaff=await page.evaluate(()=>stockFor(1,1));
+        const option=await page.evaluate(()=>productSearchLabel(productById(1)));
+        await add.locator("[name=productSearch]").fill(option);
+        await add.locator("[name=quantity]").fill("1");
+        await add.locator("[type=submit]").click();
+        await page.locator('[data-action="submit-'+type+'"]').click();
+        await page.locator('.confirm-box [value=ok]').click();
+        await page.waitForFunction(t=>!saving && !pendingWrite && route===t && !inboundCart.length && !outboundCart.length,type);
+        assert.equal(await page.evaluate(()=>stockFor(1,1)),beforeStaff+(type==="inbound"?1:-1));
+        assert.equal(await page.locator(forbidden).count(),0);
+      }
       assert.equal(await form.count(),0);
       assert.equal(await page.evaluate(()=>pendingWrite || masterModalOpen || inboundCart.length || purchaseCart.length),0);
       assert.deepEqual(errors,[]);

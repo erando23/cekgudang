@@ -124,6 +124,7 @@ async function run() {
         assert.ok(data.productStocks.some(r=>r.locationId===2));
       }
       for(const path of ["history","history?productId=1","dashboard"]){
+        if(actor!==finance && path.startsWith("history")){await api(actor,path,undefined,true);continue}
         const data=await api(actor,path);
         assert.ok(data.transactionItems.every(r=>r.locationId!==1));
       }

@@ -84,6 +84,10 @@ function stockBell() {
   </button>`;
 }
 
+function staffOpnameButton(){
+  return `<button type="button" data-staff-opname ${state.dashboard?.assigned?"":"hidden"}>${icons.warehouse}<span>Stok Opname</span></button>`;
+}
+
 function mobileNavigation() {
   const link = (key,label,icon=key,sheet=false)=>`
     <button data-${sheet?"sheet":"route"}="${key}" class="${route===key ||
@@ -91,6 +95,9 @@ function mobileNavigation() {
       (key==="menu" && route==="users") ? "active" : ""}">
       ${icons[icon]}<span>${label}</span>
     </button>`;
+  if(userRole()==="STAFF") return `<nav class="bottom-nav staff-nav" aria-label="Navigasi utama">
+    ${link("inbound","Masuk")}${link("outbound","Keluar")}${staffOpnameButton()}
+  </nav>`;
   return `<nav class="bottom-nav" aria-label="Navigasi utama">
     ${link("dashboard","Beranda")}${link("master","Stok","warehouse")}
     ${canAccessRoute("inbound")?link("record","Catat","plus",true):""}${link("history","Riwayat")}
@@ -103,6 +110,10 @@ function mobileNavigation() {
 }
 
 function bindMobileNavigation() {
+  if(userRole()==="STAFF"){
+    document.querySelectorAll("[data-staff-opname]").forEach(button=>button.onclick=openMassOpname);
+    return;
+  }
   const dialog=document.querySelector(".task-sheet");
   const list=dialog.querySelector(".sheet-list");
   dialog.querySelector("button").onclick=()=>dialog.close();
@@ -191,7 +202,7 @@ function renderTopbar(user) {
       </div>
       <div class="topbar-actions">
         ${route==="dashboard" && !isHydrating ? stockBell() : ""}
-        ${route==="master"?"":`<label class="global-search">
+        ${!canAccessRoute("master") || route==="master"?"":`<label class="global-search">
           <span>${icons.search}</span>
           <input aria-label="Cari" placeholder="Nama barang atau lokasi" />
         </label>`}
@@ -211,7 +222,7 @@ function render() {
   }
 
   const user = currentUser();
-  if (!canAccessRoute(route)) route = "dashboard";
+  if (!canAccessRoute(route)) route = homeRoute();
   app.innerHTML = `
     <div class="mobile-bar">
       <strong>${stockMark()}Cek Gudang<small data-network></small></strong>
@@ -239,6 +250,7 @@ function render() {
               `,
             )
             .join("")}
+          ${userRole()==="STAFF"?staffOpnameButton():""}
         </nav>
         <div class="sidebar-footer">
           <div class="user-chip">

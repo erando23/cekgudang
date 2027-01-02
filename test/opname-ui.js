@@ -66,33 +66,32 @@ await staff.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r
 const loginStaff=await staff.request.post(url+"/api/login",{data:{username:"lusi",password:"lusi1357"}});
 assert.ok(loginStaff.ok());
 await staff.goto(url);
-await staff.waitForSelector(".daily");
-await staff.evaluate(()=>setRoute("master"));
+await staff.waitForSelector("#inbound-add");
 const other=await browser.newPage({viewport:{width:390,height:800}});
 other.on("pageerror",e=>errors.push(e.message));
 await other.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.abort());
 assert.ok((await page.request.post(url+"/api/users",{data:{name:"Beta",username:"beta",role:"STAFF",password:"Beta-password-123"}})).ok());
 assert.ok((await other.request.post(url+"/api/login",{data:{username:"beta",password:"Beta-password-123"}})).ok());
 await other.goto(url);
-await other.waitForSelector(".daily");
-await other.evaluate(()=>showHistory(1,"item","4"));
-await other.waitForSelector(".stock-focus-card");
+await other.waitForSelector("#inbound-add");
+await other.evaluate(()=>setRoute("outbound"));
+await other.waitForSelector("#outbound-add");
 for(const viewer of [staff,finance,other]){
   await viewer.waitForFunction(()=>lockSnapshot && lockStream.readyState===1);
   await viewer.evaluate(()=>clearTimeout(syncTimer));
 }
-assert.equal(await staff.locator(".product-link").count(),5);
+assert.equal(await staff.locator("[data-staff-opname]:visible").count(),0);
 const fallback=await browser.newPage({storageState:await staff.context().storageState()});
 await fallback.addInitScript(()=>{window.EventSource=undefined});
 await fallback.route("**/*",r=>r.request().url().startsWith(url+"/")?r.continue():r.abort());
 await fallback.goto(url);
-await fallback.waitForFunction(()=>lockSnapshot && document.querySelector(".daily"));
+await fallback.waitForFunction(()=>lockSnapshot && document.querySelector("#inbound-add"));
 await fallback.evaluate(()=>clearTimeout(syncTimer));
 const started=Date.now();
 await page.click("[data-op=start]");
 await page.waitForSelector("[name=physical]");
 await Promise.all([staff,finance,other].map(viewer=>viewer.waitForSelector("[data-blind-locations]:visible",{timeout:3500})));
-assert.equal(await other.locator(".stock-focus-card").count(),0);
+assert.equal(await other.locator("[data-staff-opname]:visible").count(),0);
 for(const viewer of [staff,finance,other]){
   assert.ok(await viewer.evaluate(()=>!state.productStocks.some(r=>r.locationId===2 && r.quantity>0)));
 }
@@ -112,9 +111,8 @@ await finance.click("[data-session]");
 await finance.waitForSelector(".op-checks");
 assert.equal(await finance.locator("#mass-opname article").count(),0);
 await finance.click("[data-op=close]");
-assert.equal(await staff.locator(".product-link").count(),3);
-await stockHeader(staff);
-await staff.click("[data-mass-opname]");
+await staff.click("[data-staff-opname]:visible");
+assert.equal(await other.locator("[data-staff-opname]:visible").count(),0);
 await staff.click("[data-session]");
 await staff.waitForSelector("[name=physical]");
 assert.equal(await staff.locator("#mass-opname").evaluate(el=>el.scrollWidth-el.clientWidth),0);

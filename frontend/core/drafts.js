@@ -75,7 +75,6 @@ function persistDrafts() {
 }
 
 function restoreTabDrafts() {
-  if(userRole()==="STAFF") return; // Do not replay writes saved before the role change.
   try {
     const d=JSON.parse(sessionStorage.getItem(draftKey()) || sessionStorage.getItem(legacyDraftKey));
     if (!d) return;
@@ -90,6 +89,7 @@ function restoreTabDrafts() {
     }
     if (d.pendingWrite) {
       const command=JSON.parse(d.pendingWrite.json);
+      if(userRole()==="STAFF" && command.operation!=="transactions") return;
       if (!["transactions","purchase","product-create","product-update","product-deactivate","product-activate","product-adjust","import"].includes(command.operation)
           || command.userId!==session.userId || !/^[a-f0-9]{32}$/.test(command.requestId)) throw Error();
     }

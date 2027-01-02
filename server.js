@@ -219,7 +219,8 @@ function assertStockChanges(currentState, nextState, operation, items) {
 function validateStateOperation(currentState, nextState, operation, user) {
   const role = user?.role;
   if (!operation) throw stateError("Operasi state wajib diisi.", "STATE_OPERATION_REQUIRED");
-  if (!["ADMIN", "AKUNTAN"].includes(role)) throw stateError("Akses ditolak.");
+  if (!["ADMIN","AKUNTAN"].includes(role) &&
+      !(role==="STAFF" && ["inbound","outbound"].includes(operation))) throw stateError("Akses ditolak.");
 
   if (operation === "product-create") {
     assertSectionUnchanged(currentState, nextState, "locations");
@@ -708,6 +709,15 @@ async function handleApi(request, response, pathname) {
     }
     if (pathname==="/api/dashboard" || pathname==="/api/history") {
       const params=new URL(request.url,"http://localhost").searchParams;
+      if(user.role==="STAFF"){
+        if(pathname==="/api/history") return sendJson(response,403,{error:"Akses ditolak."});
+        const result=await db.execute({sql:`SELECT value revision, EXISTS(
+          SELECT 1 FROM opname_locks l JOIN opname_sessions s ON s.id=l.session_id
+          JOIN json_each(s.data,'$.staff') p WHERE json_extract(p.value,'$.id')=?
+        ) assigned FROM app_meta WHERE key='state_revision'`,args:[user.id]});
+        const {revision,assigned}=result.rows[0];
+        return sendJson(response,200,{viewer,revision,assigned:!!assigned,transactions:[],transactionItems:[]});
+      }
       const data=await inventory.history(db,params,pathname==="/api/dashboard",user);
       return data ? sendJson(response,200,{...data,viewer}) : sendJson(response,400,{error:"Halaman tidak valid."});
     }

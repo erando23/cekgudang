@@ -151,7 +151,7 @@ async function submitOutbound() {
   outboundCart = [];
   delete draftFields["outbound-add"];
   toast("Transaksi tersimpan.");
-  route = "history";
+  route = canAccessRoute("history")?"history":"outbound";
   historyTab = "transaction";
   historyRange = "all";
   historyKind = "";

@@ -12,12 +12,12 @@ const ROLE_LABELS = {
 
 const ROUTE_ACCESS = {
   users: ["ADMIN"],
-  dashboard: ["ADMIN", "STAFF", "AKUNTAN"],
-  inbound: ["ADMIN", "AKUNTAN"],
-  outbound: ["ADMIN", "AKUNTAN"],
+  dashboard: ["ADMIN", "AKUNTAN"],
+  inbound: ["ADMIN", "STAFF", "AKUNTAN"],
+  outbound: ["ADMIN", "STAFF", "AKUNTAN"],
   purchase: ["ADMIN", "AKUNTAN"],
-  history: ["ADMIN", "STAFF", "AKUNTAN"],
-  master: ["ADMIN", "STAFF", "AKUNTAN"],
+  history: ["ADMIN", "AKUNTAN"],
+  master: ["ADMIN", "AKUNTAN"],
 };
 
 const icons = {

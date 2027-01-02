@@ -98,9 +98,14 @@ async function stocks(db,user,skipPrices=false) {
   if (!skipPrices && user.role!=="STAFF") queries.push(priceSQL(user));
   const [rev,domains,users,locations,products,quantities,...extra] = await db.batch(queries,"read");
   const blindLocationIds=restricted?extra.shift().rows.map(r=>r.location_id):[];
+  const staff=user.role==="STAFF";
+  const catalog=staff?products.rows.filter(p=>p.active && !blindLocationIds.includes(p.locationId))
+    .map(({id,name,locationId,unit})=>({id,name,locationId,unit,active:true})):
+    products.rows.map(p=>({...p,active:Boolean(p.active)}));
+  const allowed=staff?new Set(catalog.map(p=>p.id)):null;
   return {versions:versions(domains),revision:rev.rows[0].value,purchaseRecords:[],purchaseItems:[],users:users.rows,locations:locations.rows,
-    products:products.rows.map(p=>({...p,active:Boolean(p.active)})),blindLocationIds,
-    productStocks:quantities.rows.filter(r=>!blindLocationIds.includes(r.locationId)),
+    products:catalog,blindLocationIds,
+    productStocks:quantities.rows.filter(r=>!blindLocationIds.includes(r.locationId) && (!allowed || allowed.has(r.productId))),
     prices:priceMap(extra[0])};
 }
 

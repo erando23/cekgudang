@@ -125,7 +125,8 @@ async function saveState(operation, data) {
           confirmed=payload;
           message.textContent="Tersimpan. Memperbarui data…";
         }
-        const view=operation==="transactions"?"history":operation==="purchase"?"purchase":"dashboard";
+        const staff=state.users?.some(u=>u.id===session.userId && u.role==="STAFF");
+        const view=operation==="transactions" ? (staff?route:"history") : operation==="purchase"?"purchase":"dashboard";
         if (view==="purchase") purchasePage=1;
         // Only our movement occurred since the cached prices. snapshotFor
         // reloads prices if another device advances the revision meanwhile.

@@ -153,6 +153,10 @@ function roleLabel(role = userRole()) {
   return ROLE_LABELS[role] || "Staff";
 }
 
+function homeRoute() {
+  return userRole()==="STAFF"?"inbound":"dashboard";
+}
+
 function canAccessRoute(routeKey) {
   const allowedRoles = ROUTE_ACCESS[routeKey] || ROUTE_ACCESS.dashboard;
   return allowedRoles.includes(userRole());

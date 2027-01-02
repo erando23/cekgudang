@@ -109,7 +109,7 @@ Promise.all([remoteSaveCheck("inbound"), remoteSaveCheck("outbound")])
   );
   next.productStocks[0].quantity = 8;
   next.productStocks[1].quantity = 7;
-  assert.throws(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "STAFF" }), /Akses ditolak/);
+  assert.doesNotThrow(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "STAFF" }));
   assert.doesNotThrow(() => server.validateStateOperation(current, next, "outbound", { id: 7, role: "AKUNTAN" }));
 
   const negativeStock = structuredClone(next);

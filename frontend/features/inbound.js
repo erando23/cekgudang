@@ -95,7 +95,7 @@ async function submitInbound() {
   inboundCart = [];
   delete draftFields["inbound-add"];
   toast("Transaksi tersimpan.");
-  route = "history";
+  route = canAccessRoute("history")?"history":"inbound";
   historyTab = "transaction";
   historyRange = "all";
   historyKind = "";

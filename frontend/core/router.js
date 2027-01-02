@@ -59,6 +59,7 @@ function renderKeepingInput() {
 
 let historyQuery=null;
 function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=historyRange,kind=historyKind,preserveQuery=false) {
+  if(!canAccessRoute("history")) return;
   const params = calendarParams(range);
   params.set("page",page);
   if (tab==="item" && id) params.set("productId",id);
@@ -81,7 +82,7 @@ function showHistory(page=1,tab=historyTab,id=itemHistoryProductId,range=history
 function setRoute(nextRoute) {
   clearTimeout(purchaseSearchDebounce);
   viewRequest++;
-  if (nextRoute==="history") return showHistory();
+  if (nextRoute==="history" && canAccessRoute("history")) return showHistory();
   if (nextRoute==="purchase" && canAccessRoute("purchase")) {
     purchasePage=1;
     return readView(purchasePath(),data=>{
@@ -95,7 +96,7 @@ function setRoute(nextRoute) {
     state.transactionItems=state.dashboard.transactionItems;
   }
   const normalizedRoute = nextRoute === "warehouse" ? "dashboard" : nextRoute;
-  route = canAccessRoute(normalizedRoute) ? normalizedRoute : "dashboard";
+  route = canAccessRoute(normalizedRoute) ? normalizedRoute : homeRoute();
   productDetailId = null;
   render();
 }

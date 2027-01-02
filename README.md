@@ -95,7 +95,7 @@ Server hanya melayani aset frontend yang diizinkan; source, database, env, dan f
 - Dashboard total barang, low stock, dan transaksi terbaru.
 - Master Data dengan tambah barang single item untuk Admin dan Akuntan.
 - Admin dapat nonaktifkan barang dan import Excel.
-- Staff dapat melihat Beranda, Stok, dan Riwayat serta mengerjakan opname yang ditugaskan.
+- Staff membuka Barang Masuk, Barang Keluar, dan Stok Opname saat ditugaskan pada sesi berjalan.
 - Akuntan dapat mengakses semua halaman kecuali Pengguna, bulk input Excel dan Dashboard Belanja.
 - Barang Masuk multi-item dalam satu ID transaksi.
 - Barang Keluar multi-item dengan validasi stok cukup.
@@ -111,7 +111,7 @@ Server hanya melayani aset frontend yang diizinkan; source, database, env, dan f
 - UI dipoles menjadi dashboard SaaS dark futuristik dengan glassmorphism, neon teal/green, noise texture halus, dan motion CSS.
 - Halaman Master Data dibuat data-first: tabel stok tampil sebagai fokus utama.
 - Form tambah barang dipindahkan ke modal dari tombol `Tambah Barang`.
-- Staff tidak dapat menambah barang atau mencatat barang masuk dan keluar.
+- Staff dapat mencatat barang masuk dan keluar untuk barang yang tersedia. Staff tidak dapat menambah barang, membuka master barang, atau melihat riwayat transaksi.
 - Role Admin tetap dapat import Excel dan nonaktifkan barang.
 - Layout responsif untuk desktop dan mobile.
 

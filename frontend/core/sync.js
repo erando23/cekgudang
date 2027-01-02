@@ -33,6 +33,7 @@ function applyStock(snapshot) {
   if (snapshot.revision<state.revision) return;
   if (snapshot.revision!==state.revision) markReviews();
   state=migrateState({...state,...snapshot,purchaseRecords:state.purchaseRecords,purchaseItems:state.purchaseItems});
+  document.querySelectorAll("[data-staff-opname]").forEach(button=>button.hidden=!state.dashboard?.assigned);
   if (route==="purchase") {
     state=migrateState(snapshot);
     renderKeepingInput();
@@ -224,7 +225,16 @@ function maskLockedStock(snapshot,ids) {
 
 function receiveLocks(data) {
   if(data.revision<state.revision || data.revision<lockSnapshot?.revision) return;
+  const changed=!lockSnapshot || lockSnapshot.ids.join(",")!==data.ids.join(",");
   lockSnapshot=data;
+  if(changed && userRole()==="STAFF" && data.revision>state.revision){
+    const generation=stateGeneration;
+    getData("dashboard").then(info=>{
+      if(generation!==stateGeneration || info.viewer.userId!==session?.userId || info.revision<lockSnapshot?.revision) return;
+      state.dashboard.assigned=info.assigned;
+      document.querySelectorAll("[data-staff-opname]").forEach(button=>button.hidden=!info.assigned);
+    }).catch(()=>syncStock());
+  }
   const previous=state.blindLocationIds||[];
   if(data.ids.some(id=>!previous.includes(id))){
     maskLockedStock(state,data.ids);
